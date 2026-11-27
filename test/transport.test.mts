@@ -2,7 +2,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeSshConnection, asTab } from './helpers/fakes.mts'
-import type { ChildProcessInfo, UploadItem } from '../src/types.ts'
+import type { Archive, ChildProcessInfo } from '../src/types.ts'
 
 const { findLocalSsh, resolveTransport } = loadPlugin().plugin
 const tabWith = (procs: ChildProcessInfo[]) => asTab({ session: { getChildProcesses: async () => procs } })
@@ -72,7 +72,7 @@ describe('resolveTransport', () => {
     test('builtin SSH tab that is not connected yet fails the upload', async () => {
         const tr = await resolveTransport(asTab({ sshSession: {} }))
         assert.equal(tr?.kind, 'tabby-ssh')
-        await assert.rejects(tr!.upload({} as UploadItem), /SSH session not ready/)
+        await assert.rejects(tr!.upload({} as Archive), /SSH session not ready/)
     })
 
     test('local tab running ssh uploads through a second system ssh', async () => {

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeClipboard, FakeTab } from './helpers/fakes.mts'
 
@@ -11,7 +12,7 @@ const requestedAtLoad = [...requested]
 test('exports stay stable', () => {
     assert.deepEqual(Object.keys(plugin).sort(), [
         'PastePlusMiddleware', 'REMOTE_SH', 'clipboardFilePaths', 'collectItems', 'default',
-        'findLocalSsh', 'parseSshCommand', 'pasteItems', 'resolveTransport', 'tokenizeCommandLine',
+        'findLocalSsh', 'parseSshCommand', 'pasteItems', 'preparePaste', 'resolveTransport', 'tokenizeCommandLine',
         'uploadViaSystemSsh',
     ])
     assert.equal(typeof plugin.default, 'function')
@@ -56,4 +57,21 @@ test('the bundle requires host modules instead of inlining them', () => {
         assert.ok(bundle.includes(`require("${m}")`), `require("${m}") missing`)
     }
     assert.doesNotMatch(bundle, /node_modules[\\/](@angular|rxjs|tabby-)/)
+})
+
+test('bundles node-tar instead of requiring it at runtime', () => {
+    const bundle = fs.readFileSync(path.join(root, 'dist', 'index.js'), 'utf8')
+    assert.doesNotMatch(bundle, /require\("(tar|minipass|minizlib|chownr|yallist|@isaacs\/fs-minipass)"\)/)
+    assert.ok(bundle.length < 1024 * 1024, `dist/index.js is ${bundle.length} bytes`)
+})
+
+test('ships the licence texts of the bundled third-party packages', () => {
+    const text = fs.readFileSync(path.join(root, 'dist', 'THIRD-PARTY-LICENSES.txt'), 'utf8')
+    assert.match(text, /^tar \d+\.\d+\.\d+ \(BlueOak-1\.0\.0\)$/m)
+    assert.match(text, /Blue Oak Model License/)
+    for (const name of ['minipass', 'minizlib', 'chownr', 'yallist', '@isaacs/fs-minipass']) {
+        assert.match(text, new RegExp(`^${name.replace('/', '\\/')} \\d`, 'm'), `${name} missing`)
+    }
+    const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    assert.ok(pack.files.some((f: { path: string }) => f.path === 'dist/THIRD-PARTY-LICENSES.txt'), 'not in the npm package')
 })

@@ -1,12 +1,8 @@
-// Reading the local clipboard: copied image files, or pixels (screenshot / copied image).
+// Reading the local clipboard: copied files and folders, or pixels (screenshot / copied image).
 import * as fs from 'fs'
-import * as path from 'path'
 import { fileURLToPath } from 'url'
 import { log } from './log'
 import type { ClipItem, ClipboardLike } from './types'
-
-export const MAX_FILE_BYTES = 50 * 1024 * 1024
-export const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'jfif', 'gif', 'webp', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'avif', 'svg', 'ico'])
 
 export function getClipboard (): ClipboardLike | null {
     try { return (require('electron') as { clipboard: ClipboardLike }).clipboard } catch { return null }
@@ -69,14 +65,10 @@ export function clipboardFilePaths (cb: ClipboardLike, platform: string = proces
     return [...new Set(paths)]
 }
 
-function safeBase (file: string): string {
-    const b = path.basename(file, path.extname(file)).replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32)
-    return b || 'img'
-}
-
 /**
- * Image items to upload for the current clipboard, or [] when this is a normal (text) paste.
- * Each item: { base, ext, size?, load: () => Promise<Buffer> }  or { error } for unusable files.
+ * What to upload for the current clipboard, or [] when this is a normal (text) paste:
+ * every copied file or folder that still exists, of any type, in clipboard order; otherwise
+ * image pixels (a screenshot or copied image) when there is no text.
  */
 export function collectItems (cb: ClipboardLike | null, platform: string = process.platform, deps?: ClipboardDeps): ClipItem[] {
     if (!cb) { log('no electron clipboard available'); return [] }
@@ -84,21 +76,18 @@ export function collectItems (cb: ClipboardLike | null, platform: string = proce
     if (files.length) {
         const items: ClipItem[] = []
         for (const f of files) {
-            const ext = path.extname(f).slice(1).toLowerCase()
-            if (!IMAGE_EXTS.has(ext)) { continue }
             let st: fs.Stats
-            try { st = fs.statSync(f) } catch { continue }
-            if (!st.isFile()) { continue }
-            if (st.size > MAX_FILE_BYTES) { items.push({ error: `${path.basename(f)} is larger than ${MAX_FILE_BYTES >> 20} MB` }); continue }
-            items.push({ base: safeBase(f), ext: ext === 'jpeg' || ext === 'jfif' ? 'jpg' : ext === 'tiff' ? 'tif' : ext, size: st.size, load: () => fs.promises.readFile(f) })
+            try { st = fs.statSync(f) } catch { continue } // gone, or a broken symlink
+            if (!st.isFile() && !st.isDirectory()) { continue } // sockets, devices, FIFOs
+            items.push({ kind: 'path', path: f })
         }
-        return items // [] when only non-image files are copied -> normal paste
+        return items
     }
     try {
         if (cb.readText()) { return [] }
         const img = cb.readImage()
         if (!img || img.isEmpty()) { return [] }
-        return [{ base: 'clip', ext: 'png', load: async () => img.toPNG() }]
+        return [{ kind: 'pixels', png: () => img.toPNG() }]
     } catch { return [] }
 }
 
@@ -107,6 +96,6 @@ export function describeNothingToPaste (cb: ClipboardLike | null): string | null
     try {
         if (!cb || cb.readText()) { return null }
         const f = cb.availableFormats()
-        return f.length ? `clipboard has no text or usable image (formats: ${f.join(', ')})` : 'clipboard is empty (a screenshot saved to a file is not on the clipboard; use Cmd+Ctrl+Shift+4 on macOS)'
+        return f.length ? `clipboard has no text, copied files or image (formats: ${f.join(', ')})` : 'clipboard is empty (a screenshot saved to a file is not on the clipboard; use Cmd+Ctrl+Shift+4 on macOS)'
     } catch { return null }
 }

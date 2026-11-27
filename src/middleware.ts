@@ -24,7 +24,7 @@ export class PastePlusMiddleware extends SessionMiddleware {
         if (this.busy) { this.queue.push(data); return }
         if (data.length === 1 && data[0] === 0x16) {
             const items = collectItems(this.getClipboard())
-            log('Ctrl+V: formats=' + (this.getClipboard()?.availableFormats?.().join(',') || '?') + ' -> ' + items.length + ' image(s)')
+            log('Ctrl+V: formats=' + (this.getClipboard()?.availableFormats?.().join(',') || '?') + ' -> ' + items.length + ' item(s)')
             if (items.length) {
                 if (busyTabs.has(this.tab)) { return } // a paste is already uploading
                 this.busy = true

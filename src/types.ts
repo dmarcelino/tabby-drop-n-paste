@@ -1,6 +1,7 @@
 // Structural types for the parts of Tabby / Electron this plugin touches.
 // Tabby's own typings do not describe these duck-typed members (sshSession, notifications,
 // getChildProcesses, ...), so the plugin declares exactly what it relies on.
+import type { Readable } from 'stream'
 
 export interface Unsubscribable { unsubscribe?: () => void }
 
@@ -19,19 +20,16 @@ export interface ClipboardLike {
     availableFormats: () => string[]
 }
 
-/** A file or image to upload. */
-export interface UploadItem {
-    base: string
-    ext: string
-    size?: number
-    load: () => Promise<Buffer>
-    error?: undefined
+/** Something on the clipboard to paste: a copied file or folder, or image pixels (sent as clipboard.png). */
+export type ClipItem =
+    | { kind: 'path', path: string }
+    | { kind: 'pixels', png: () => Buffer }
+
+/** One paste, packed as a tar stream. `open()` starts packing; `bytes` estimates its size (for timeouts). */
+export interface Archive {
+    bytes: number
+    open: () => Readable
 }
-
-/** A copied file that cannot be uploaded (e.g. too large). */
-export interface ErrorItem { error: string }
-
-export type ClipItem = UploadItem | ErrorItem
 
 export interface SshChannel {
     data$: Subscribable<Uint8Array>
@@ -59,7 +57,8 @@ export interface SshTarget {
 export interface Transport {
     kind: 'tabby-ssh' | 'system-ssh'
     target?: SshTarget
-    upload: (item: UploadItem) => Promise<string>
+    /** Sends the archive and resolves with the absolute path of the paste folder on the host. */
+    upload: (archive: Archive) => Promise<string>
 }
 
 export interface ChildProcessInfo {

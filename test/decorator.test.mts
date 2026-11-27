@@ -2,12 +2,14 @@
 import { test, describe } from 'node:test'
 import assert from 'node:assert/strict'
 import { loadPlugin, type StubTerminalDecorator } from './helpers/load-plugin.mts'
-import { FakeClipboard, FakeSshConnection, FakeTab, tick, waitFor, type FakeTabOptions } from './helpers/fakes.mts'
+import fs from 'node:fs'
+import path from 'node:path'
+import { FakeClipboard, FakeSshConnection, FakeTab, tempDir, tick, waitFor, type FakeTabOptions } from './helpers/fakes.mts'
 
 const { plugin, electron, createDecorator } = loadPlugin()
 const { PastePlusMiddleware } = plugin
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const hostOk = () => new FakeSshConnection({ stdout: 'ok png /remote/clip.png\n' })
+const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
 type TabbyTab = Parameters<ReturnType<typeof createDecorator>['attach']>[0]
 const attach = (tab: FakeTab, decorator = createDecorator()) => { decorator.attach(tab as unknown as TabbyTab); return decorator }
 
@@ -22,6 +24,7 @@ test('attach: announces the plugin once, 1.5 s after the first tab', (t) => {
     t.mock.timers.tick(1)
     assert.equal(tab.notesOf('info').length, 1)
     assert.match(tab.notesOf('info')[0], /^tabby-paste-plus 0\.1\.0 is active/)
+    assert.match(tab.notesOf('info')[0], /copied files and folders/)
 
     const second = new FakeTab()
     attach(second, decorator)
@@ -85,14 +88,14 @@ describe('tab.paste()', () => {
         const tab = hooked({ ssh: hostOk() })
         await tab.paste()
         assert.equal(tab.pasteCalls, 0)
-        assert.deepEqual(tab.inputs, ['/remote/clip.png '])
+        assert.deepEqual(tab.inputs, ['/remote/p/clipboard.png '])
     })
 
     test('image with bracketed paste on: path sent as a bracketed paste', async () => {
         electron.clipboard = new FakeClipboard({ image: PNG })
         const tab = hooked({ ssh: hostOk(), bracketed: true })
         await tab.paste()
-        assert.deepEqual(tab.inputs, ['\x1b[200~/remote/clip.png \x1b[201~'])
+        assert.deepEqual(tab.inputs, ['\x1b[200~/remote/p/clipboard.png \x1b[201~'])
     })
 
     test('image in a tab without SSH: normal paste, no error', async () => {
@@ -108,7 +111,7 @@ describe('tab.paste()', () => {
         const tab = hooked({ ssh: new FakeSshConnection({ stdout: 'nope\n' }) })
         await tab.paste()
         assert.equal(tab.pasteCalls, 1)
-        assert.deepEqual(tab.notesOf('error'), ['Image paste failed: nope'])
+        assert.deepEqual(tab.notesOf('error'), ['Paste failed: nope'])
         assert.deepEqual(tab.inputs, [])
     })
 
@@ -120,7 +123,7 @@ describe('tab.paste()', () => {
         const second = tab.paste()
         await Promise.all([first, second])
         assert.equal(conn.channels.length, 1)
-        assert.deepEqual(tab.inputs, ['/remote/clip.png '])
+        assert.deepEqual(tab.inputs, ['/remote/p/clipboard.png '])
         assert.equal(tab.pasteCalls, 0)
         await tab.paste()
         assert.equal(conn.channels.length, 2, 'pasting works again once the upload is done')
@@ -132,7 +135,7 @@ describe('tab.paste()', () => {
         await tab.paste()
         assert.equal(tab.pasteCalls, 1)
         await waitFor(() => tab.notesOf('info').length > 0)
-        assert.match(tab.notesOf('info')[0], /^Image paste: clipboard is empty/)
+        assert.match(tab.notesOf('info')[0], /^Paste: clipboard is empty/)
     })
 
     test('clipboard with only unusable formats: lists them', async () => {
@@ -140,11 +143,22 @@ describe('tab.paste()', () => {
         const tab = hooked({ ssh: hostOk() })
         await tab.paste()
         await waitFor(() => tab.notesOf('info').length > 0)
-        assert.deepEqual(tab.notesOf('info'), ['Image paste: clipboard has no text or usable image (formats: text/html)'])
+        assert.deepEqual(tab.notesOf('info'), ['Paste: clipboard has no text, copied files or image (formats: text/html)'])
     })
 
-    test('only non-image files copied: normal paste', async () => {
-        electron.clipboard = FakeClipboard.withFiles(['/tmp/notes.txt'], { text: 'notes.txt' })
+    test('copied file in an SSH tab: uploads it and types its path', async () => {
+        const dir = tempDir()
+        fs.writeFileSync(path.join(dir, 'report.pdf'), '%PDF')
+        electron.clipboard = FakeClipboard.withFiles([path.join(dir, 'report.pdf')], { text: 'report.pdf' })
+        const tab = hooked({ ssh: hostOk() })
+        await tab.paste()
+        assert.equal(tab.pasteCalls, 0)
+        assert.deepEqual(tab.inputs, ['/remote/p/report.pdf '])
+        assert.deepEqual(tab.notesOf('notice'), ['Saved on host: /remote/p/report.pdf'])
+    })
+
+    test('copied files that no longer exist: normal paste', async () => {
+        electron.clipboard = FakeClipboard.withFiles(['/nonexistent-tabby-paste-plus/notes.txt'], { text: 'notes.txt' })
         const conn = hostOk()
         const tab = hooked({ ssh: conn })
         await tab.paste()

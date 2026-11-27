@@ -10,7 +10,7 @@ const fakeDocument = new FakeDocument()
 const { electron, createDecorator } = loadPlugin()
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const hostOk = () => new FakeSshConnection({ stdout: 'ok png /remote/clip.png\n' })
+const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
 
 function hooked (opts?: FakeTabOptions) {
     const tab = new FakeTab(opts)
@@ -32,7 +32,7 @@ test('image pasted on the terminal: takes over the event and uploads', async () 
     assert.equal(ev.defaultPrevented, true)
     assert.equal(ev.propagationStopped, true)
     await waitFor(() => tab.inputs.length === 1)
-    assert.deepEqual(tab.inputs, ['/remote/clip.png '])
+    assert.deepEqual(tab.inputs, ['/remote/p/clipboard.png '])
 })
 
 test('paste events on other elements are left alone', async () => {
@@ -66,7 +66,7 @@ test('the DOM event right after a handled tab.paste() is swallowed: one upload, 
     assert.equal(ev.defaultPrevented, true)
     await tick()
     assert.equal(conn.channels.length, 1)
-    assert.deepEqual(tab.inputs, ['/remote/clip.png '])
+    assert.deepEqual(tab.inputs, ['/remote/p/clipboard.png '])
 
     t.mock.timers.tick(2)
     fakeDocument.dispatch('paste', tab.textarea)

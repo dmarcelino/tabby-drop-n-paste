@@ -7,7 +7,7 @@ import { FakeClipboard, FakeSshConnection, FakeTab, waitFor } from './helpers/fa
 const { PastePlusMiddleware } = loadPlugin().plugin
 const CTRL_V = Buffer.from([0x16])
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const hostOk = () => new FakeSshConnection({ stdout: 'ok png /remote/clip.png\n' })
+const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
 
 function setup ({ clipboard = new FakeClipboard({ image: PNG }), tab = new FakeTab({ ssh: hostOk() }) } = {}) {
     const mw = new PastePlusMiddleware(tab, () => clipboard)
@@ -23,7 +23,7 @@ test('passes ordinary keystrokes straight through', () => {
     assert.deepEqual(sent(), ['ls -la\r'])
 })
 
-test('passes Ctrl+V through when the clipboard has no image', () => {
+test('passes Ctrl+V through when the clipboard has nothing to upload', () => {
     const { mw, sent } = setup({ clipboard: new FakeClipboard({ text: 'hello' }) })
     mw.feedFromTerminal(CTRL_V)
     assert.deepEqual(sent(), ['\x16'])
@@ -40,7 +40,7 @@ test('replaces Ctrl+V with the uploaded path when the clipboard has an image', a
     mw.feedFromTerminal(CTRL_V)
     assert.equal(mw.busy, true)
     await waitFor(() => !mw.busy)
-    assert.deepEqual(sent(), ['/remote/clip.png '])
+    assert.deepEqual(sent(), ['/remote/p/clipboard.png '])
 })
 
 test('holds keystrokes typed during the upload and sends them after the path, in order', async () => {
@@ -50,7 +50,7 @@ test('holds keystrokes typed during the upload and sends them after the path, in
     mw.feedFromTerminal(Buffer.from('b'))
     assert.deepEqual(sent(), [])
     await waitFor(() => !mw.busy)
-    assert.deepEqual(sent(), ['/remote/clip.png ', 'a', 'b'])
+    assert.deepEqual(sent(), ['/remote/p/clipboard.png ', 'a', 'b'])
 })
 
 test('passes Ctrl+V through when the tab is not connected to an SSH host', async () => {
@@ -61,17 +61,17 @@ test('passes Ctrl+V through when the tab is not connected to an SSH host', async
 })
 
 test('passes Ctrl+V through and reports the error when the upload fails', async () => {
-    const tab = new FakeTab({ ssh: new FakeSshConnection({ stdout: 'sh: cat: not found\n' }) })
+    const tab = new FakeTab({ ssh: new FakeSshConnection({ stderr: 'tar not found on host\n' }) })
     const { mw, sent } = setup({ tab })
     mw.feedFromTerminal(CTRL_V)
     await waitFor(() => !mw.busy)
     assert.deepEqual(sent(), ['\x16'])
-    assert.deepEqual(tab.notesOf('error'), ['Image paste failed: sh: cat: not found'])
+    assert.deepEqual(tab.notesOf('error'), ['Paste failed: tar not found on host'])
 })
 
 test('uses bracketed paste for the path when the app enabled it', async () => {
     const { mw, sent } = setup({ tab: new FakeTab({ ssh: hostOk(), bracketed: true }) })
     mw.feedFromTerminal(CTRL_V)
     await waitFor(() => !mw.busy)
-    assert.deepEqual(sent(), ['\x1b[200~/remote/clip.png \x1b[201~'])
+    assert.deepEqual(sent(), ['\x1b[200~/remote/p/clipboard.png \x1b[201~'])
 })

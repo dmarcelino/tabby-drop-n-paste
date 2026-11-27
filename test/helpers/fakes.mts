@@ -94,8 +94,12 @@ export class FakeClipboard implements ClipboardLike {
     }
 }
 
-/** What a scripted channel does after EOF: emit this output, then close (unless close === false). */
-export interface ScriptedHost { stdout?: string, stderr?: string, close?: boolean }
+/**
+ * What a scripted channel does after EOF: emit this output, then close (unless close === false).
+ * With exitOnExec, it does so right after the exec request, before reading anything (like a host
+ * without tar); writes after that are refused, as a closed SSH channel would.
+ */
+export interface ScriptedHost { stdout?: string, stderr?: string, close?: boolean, exitOnExec?: boolean }
 
 /**
  * Builtin-SSH connection double (`tab.sshSession.ssh`).
@@ -123,36 +127,45 @@ export class FakeChannel implements SshChannel {
     execs: string[] = []
     writes: Buffer[] = []
     eofCalled = false
+    closed = false
     child?: ChildProcessWithoutNullStreams
 
     constructor (behaviour: 'sh' | ScriptedHost) { this.behaviour = behaviour }
 
+    private respond (b: ScriptedHost): void {
+        setImmediate(() => {
+            if (b.stdout) { this.data$.next(new Uint8Array(Buffer.from(b.stdout))) }
+            if (b.stderr) { this.extendedData$.next(new Uint8Array(Buffer.from(b.stderr))) }
+            if (b.close !== false) { this.closed = true; this.closed$.next(undefined); this.closed$.complete() }
+        })
+    }
+
     async requestExec (cmd: string): Promise<void> {
         this.execs.push(cmd)
-        if (this.behaviour !== 'sh') { return }
+        if (this.behaviour !== 'sh') { if (this.behaviour.exitOnExec) { this.respond(this.behaviour) } return }
         const child = spawn('sh', ['-c', cmd], { stdio: 'pipe' })
         this.child = child
         child.stdout.on('data', (d: Buffer) => this.data$.next(new Uint8Array(d)))
         child.stderr.on('data', (d: Buffer) => this.extendedData$.next(new Uint8Array(d)))
-        child.on('close', () => { this.closed$.next(undefined); this.closed$.complete() })
+        child.stdin.on('error', () => {}) // EPIPE when the script exits before reading everything
+        child.on('close', () => { this.closed = true; this.closed$.next(undefined); this.closed$.complete() })
     }
     async write (chunk: Uint8Array): Promise<void> {
+        if (this.closed) { throw new Error('channel closed') }
         const buf = Buffer.from(chunk)
         this.writes.push(buf)
         const child = this.child
         if (this.behaviour === 'sh' && child) {
             await new Promise<void>((resolve, reject) => child.stdin.write(buf, e => e ? reject(e) : resolve()))
+        } else {
+            await new Promise(resolve => setImmediate(resolve)) // a real channel write waits for the network
         }
     }
     async eof (): Promise<void> {
         this.eofCalled = true
         const b = this.behaviour
         if (b === 'sh') { this.child?.stdin.end(); return }
-        setImmediate(() => {
-            if (b.stdout) { this.data$.next(new Uint8Array(Buffer.from(b.stdout))) }
-            if (b.stderr) { this.extendedData$.next(new Uint8Array(Buffer.from(b.stderr))) }
-            if (b.close !== false) { this.closed$.next(undefined); this.closed$.complete() }
-        })
+        if (!b.exitOnExec) { this.respond(b) }
     }
 }
 

@@ -42,10 +42,10 @@ export class PastePlusDecorator extends TerminalDecorator {
             log('tab.paste() called, sshSession=' + !!tab.sshSession + ' busy=' + busyTabs.has(tab))
             if (busyTabs.has(tab)) { return Promise.resolve() }
             const items = collectItems(getClipboard())
-            log('paste(): formats=' + (getClipboard()?.availableFormats?.().join(',') || '?') + ' -> ' + items.length + ' image(s)')
+            log('paste(): formats=' + (getClipboard()?.availableFormats?.().join(',') || '?') + ' -> ' + items.length + ' item(s)')
             if (!items.length) {
                 const why = describeNothingToPaste(getClipboard())
-                if (why) { resolveTransport(tab).then(tr => { if (tr) { notifyTab(tab, 'info', `Image paste: ${why}`) } }).catch(() => {}) } // 'info' stays ~5s; Tabby's 'notice' only 1s
+                if (why) { resolveTransport(tab).then(tr => { if (tr) { notifyTab(tab, 'info', `Paste: ${why}`) } }).catch(() => {}) } // 'info' stays ~5s; Tabby's 'notice' only 1s
                 return original()
             }
             return this.takeOver(tab, items, original)
@@ -64,7 +64,7 @@ export class PastePlusDecorator extends TerminalDecorator {
                 const items = collectItems(getClipboard())
                 if (!items.length) {
                     const why = describeNothingToPaste(getClipboard())
-                    if (why) { resolveTransport(tab).then(tr => { if (tr) { notifyTab(tab, 'info', `Image paste: ${why}`) } }).catch(() => {}) }
+                    if (why) { resolveTransport(tab).then(tr => { if (tr) { notifyTab(tab, 'info', `Paste: ${why}`) } }).catch(() => {}) }
                     return // let xterm paste text normally
                 }
                 ev.preventDefault(); ev.stopImmediatePropagation()
@@ -81,7 +81,7 @@ export class PastePlusDecorator extends TerminalDecorator {
         log('attach tab=' + (tab && tab.constructor && tab.constructor.name) + ' hasSshSession=' + ('sshSession' in tab) + ' hasPaste=' + (typeof tab.paste))
         this.hookPaste(tab)
         this.hookDomPaste(tab)
-        if (!announced) { announced = true; setTimeout(() => notifyTab(tab, 'info', `tabby-paste-plus ${VERSION} is active (SSH tabs, and local tabs running ssh): paste an image or copied image file`), 1500) }
+        if (!announced) { announced = true; setTimeout(() => notifyTab(tab, 'info', `tabby-paste-plus ${VERSION} is active (SSH tabs, and local tabs running ssh): paste a screenshot, or copied files and folders`), 1500) }
         setTimeout(() => {
             this.attachToSession(tab)
             if (tab.sessionChanged$) { this.subscribeUntilDetached(terminal, tab.sessionChanged$.subscribe(() => this.attachToSession(tab)) as Subscription) }
