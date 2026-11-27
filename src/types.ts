@@ -1,0 +1,92 @@
+// Structural types for the parts of Tabby / Electron this plugin touches.
+// Tabby's own typings do not describe these duck-typed members (sshSession, notifications,
+// getChildProcesses, ...), so the plugin declares exactly what it relies on.
+
+export interface Unsubscribable { unsubscribe?: () => void }
+
+export type Observer<T> = ((value: T) => void) | { next?: (value: T) => void, complete?: (value?: undefined) => void }
+
+export interface Subscribable<T> {
+    subscribe: (observer: Observer<T>) => Unsubscribable
+}
+
+/** Electron's clipboard, as far as this plugin uses it. */
+export interface ClipboardLike {
+    read: (format: string) => string
+    readBuffer: (format: string) => Uint8Array
+    readText: () => string
+    readImage: () => { isEmpty: () => boolean, toPNG: () => Buffer }
+    availableFormats: () => string[]
+}
+
+/** A file or image to upload. */
+export interface UploadItem {
+    base: string
+    ext: string
+    size?: number
+    load: () => Promise<Buffer>
+    error?: undefined
+}
+
+/** A copied file that cannot be uploaded (e.g. too large). */
+export interface ErrorItem { error: string }
+
+export type ClipItem = UploadItem | ErrorItem
+
+export interface SshChannel {
+    data$: Subscribable<Uint8Array>
+    extendedData$: Subscribable<Uint8Array>
+    closed$: Subscribable<unknown>
+    eof$: Subscribable<unknown>
+    requestExec: (command: string) => Promise<unknown>
+    write: (data: Uint8Array) => Promise<unknown>
+    eof: () => Promise<unknown>
+}
+
+/** Tabby's SSH client (`tab.sshSession.ssh`). */
+export interface SshConnection {
+    openSessionChannel: () => Promise<unknown>
+    activateChannel: (channel: unknown) => Promise<SshChannel>
+}
+
+/** Options and destination of the user's `ssh`, to start a second one with. */
+export interface SshTarget {
+    prefix: string[]
+    dest: string
+    agentSock?: string | null
+}
+
+export interface Transport {
+    kind: 'tabby-ssh' | 'system-ssh'
+    target?: SshTarget
+    upload: (item: UploadItem) => Promise<string>
+}
+
+export interface ChildProcessInfo {
+    command?: string
+    pid: number
+    arguments?: string[]
+}
+
+export type NotificationKind = 'error' | 'notice' | 'info'
+
+/** A Tabby terminal tab, as far as this plugin uses it. */
+export interface PluginTab {
+    notifications?: Partial<Record<NotificationKind, (msg: string) => void>>
+    sshSession?: { ssh?: SshConnection | null } | null
+    session?: {
+        middleware?: { unshift: (middleware: unknown) => void }
+        getChildProcesses?: () => Promise<ChildProcessInfo[]>
+    } | null
+    frontend?: {
+        supportsBracketedPaste?: () => boolean
+        xterm?: { textarea?: unknown }
+    } | null
+    paste?: () => Promise<unknown>
+    sendInput: (data: Buffer) => void
+    destroyed$?: Subscribable<unknown>
+    sessionChanged$?: Subscribable<unknown>
+    __pastePlusHooked?: boolean
+    __pastePlusOriginalPaste?: () => Promise<unknown>
+    __pastePlusDom?: boolean
+}

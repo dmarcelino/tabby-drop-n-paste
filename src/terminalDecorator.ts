@@ -1,0 +1,90 @@
+import type { Subscription } from 'rxjs'
+import type { BaseTerminalTabComponent } from 'tabby-terminal'
+import { TerminalDecorator } from 'tabby-terminal'
+import { collectItems, describeNothingToPaste, getClipboard } from './clipboard'
+import { log, VERSION } from './log'
+import { PastePlusMiddleware } from './middleware'
+import { busyTabs, handledRecently, markHandled, notifyTab, pasteItems } from './paste'
+import { resolveTransport } from './transport'
+import type { ClipItem, PluginTab } from './types'
+
+type TabbyTab = BaseTerminalTabComponent<any>
+
+let announced = false
+
+export class PastePlusDecorator extends TerminalDecorator {
+    attachToSession (tab: PluginTab): void {
+        if (!tab.session || !tab.session.middleware) { return }
+        tab.session.middleware.unshift(new PastePlusMiddleware(tab))
+    }
+
+    // Shared by tab.paste() and the DOM paste event: take over when there is something to upload and somewhere to upload it.
+    takeOver (tab: PluginTab, items: ClipItem[], original: () => unknown): Promise<unknown> {
+        busyTabs.add(tab)
+        return resolveTransport(tab)
+            .then(tr => {
+                if (!tr) { busyTabs.delete(tab); return original() }
+                markHandled(tab)
+                return pasteItems(tab, items, buf => tab.sendInput(buf), tr)
+                    .catch(() => false)
+                    .then(ok => { busyTabs.delete(tab); if (!ok) { return original() } return undefined })
+            })
+            .catch(e => { busyTabs.delete(tab); log('takeOver error: ' + (e && e.stack || e)); return original() })
+    }
+
+    // Cmd+V, Ctrl+Shift+V, Shift+Insert, right-click and middle-click paste all call tab.paste().
+    hookPaste (tab: PluginTab): void {
+        if (tab.__pastePlusHooked || typeof tab.paste !== 'function') { return }
+        tab.__pastePlusHooked = true
+        const original = tab.paste.bind(tab)
+        tab.__pastePlusOriginalPaste = original
+        tab.paste = () => {
+            log('tab.paste() called, sshSession=' + !!tab.sshSession + ' busy=' + busyTabs.has(tab))
+            if (busyTabs.has(tab)) { return Promise.resolve() }
+            const items = collectItems(getClipboard())
+            log('paste(): formats=' + (getClipboard()?.availableFormats?.().join(',') || '?') + ' -> ' + items.length + ' image(s)')
+            if (!items.length) {
+                const why = describeNothingToPaste(getClipboard())
+                if (why) { resolveTransport(tab).then(tr => { if (tr) { notifyTab(tab, 'info', `Image paste: ${why}`) } }).catch(() => {}) } // 'info' stays ~5s; Tabby's 'notice' only 1s
+                return original()
+            }
+            return this.takeOver(tab, items, original)
+        }
+    }
+
+    // macOS can deliver Cmd+V as a native "Paste" (DOM paste event on xterm's textarea) without going through tab.paste().
+    hookDomPaste (tab: PluginTab): void {
+        if (tab.__pastePlusDom || typeof document === 'undefined') { return }
+        tab.__pastePlusDom = true
+        const handler = (ev: Event) => {
+            try {
+                const ta = tab.frontend && tab.frontend.xterm && tab.frontend.xterm.textarea
+                if (!ta || ev.target !== ta) { return }
+                if (busyTabs.has(tab) || handledRecently(tab)) { ev.preventDefault(); ev.stopImmediatePropagation(); log('DOM paste: already handled, swallowed'); return }
+                const items = collectItems(getClipboard())
+                if (!items.length) {
+                    const why = describeNothingToPaste(getClipboard())
+                    if (why) { resolveTransport(tab).then(tr => { if (tr) { notifyTab(tab, 'info', `Image paste: ${why}`) } }).catch(() => {}) }
+                    return // let xterm paste text normally
+                }
+                ev.preventDefault(); ev.stopImmediatePropagation()
+                log('DOM paste: taking over, ' + items.length + ' item(s)')
+                this.takeOver(tab, items, tab.__pastePlusOriginalPaste || (() => {}))
+            } catch (e) { log('DOM paste handler error: ' + ((e as Error) && (e as Error).stack || e)) }
+        }
+        document.addEventListener('paste', handler, true)
+        try { tab.destroyed$?.subscribe?.(() => document.removeEventListener('paste', handler, true)) } catch { /* ignore */ }
+    }
+
+    attach (terminal: TabbyTab): void {
+        const tab = terminal as unknown as PluginTab
+        log('attach tab=' + (tab && tab.constructor && tab.constructor.name) + ' hasSshSession=' + ('sshSession' in tab) + ' hasPaste=' + (typeof tab.paste))
+        this.hookPaste(tab)
+        this.hookDomPaste(tab)
+        if (!announced) { announced = true; setTimeout(() => notifyTab(tab, 'info', `tabby-paste-plus ${VERSION} is active (SSH tabs, and local tabs running ssh): paste an image or copied image file`), 1500) }
+        setTimeout(() => {
+            this.attachToSession(tab)
+            if (tab.sessionChanged$) { this.subscribeUntilDetached(terminal, tab.sessionChanged$.subscribe(() => this.attachToSession(tab)) as Subscription) }
+        })
+    }
+}

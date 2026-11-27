@@ -1,0 +1,19 @@
+import * as os from 'os'
+import * as path from 'path'
+
+export const VERSION = '0.1.0'
+
+// Trace to the console AND to ~/.tabby-paste-plus.log (capped) so problems can be diagnosed without DevTools.
+const LOG_FILE = path.join(os.homedir(), '.tabby-paste-plus.log')
+
+export const log = (...a: unknown[]): void => {
+    console.log('[tabby-paste-plus]', ...a)
+    try {
+        const fsx = require('fs') as typeof import('fs')
+        try { if (fsx.statSync(LOG_FILE).size > 200 * 1024) { fsx.renameSync(LOG_FILE, LOG_FILE + '.old') } } catch { /* no file yet */ }
+        fsx.appendFileSync(LOG_FILE, `${new Date().toISOString()} ${a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')}\n`)
+    } catch { /* never break the terminal because of logging */ }
+}
+
+// First thing the plugin does when Tabby loads it (this module is imported first by index.ts).
+log('loaded v' + VERSION + ' on ' + process.platform + ' ' + process.arch)

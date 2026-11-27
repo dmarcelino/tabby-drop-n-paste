@@ -1,0 +1,43 @@
+{
+  "name": "tabby-paste-plus",
+  "version": "0.1.0",
+  "description": "Paste images (screenshots or copied image files) in Tabby into remote TUIs (Claude Code, Codex...) over SSH: works in built-in SSH tabs AND in local tabs running ssh. Uploads to a fixed dir on the host and pastes the path. Nothing to install on the host.",
+  "keywords": [
+    "tabby-plugin",
+    "tabby",
+    "ssh",
+    "clipboard",
+    "image",
+    "paste",
+    "claude",
+    "codex"
+  ],
+  "main": "dist/index.js",
+  "typings": "dist/index.d.ts",
+  "scripts": {
+    "build": "webpack --color",
+    "watch": "webpack --color --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
+    "test": "npm run build && node --test \"test/*.test.mts\"",
+    "test:coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/index.js \"test/*.test.mts\"",
+    "prepublishOnly": "npm run typecheck && npm test"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "author": "Dario Marcelino",
+  "license": "MIT",
+  "devDependencies": {
+    "@angular/core": "^15.2.10",
+    "@types/node": "^24.19.4",
+    "rxjs": "^7.8.2",
+    "tabby-core": "^1.0.231-nightly.0",
+    "tabby-terminal": "^1.0.231-nightly.0",
+    "ts-loader": "^9.6.2",
+    "typescript": "^5.9.3",
+    "webpack": "^5.113.0",
+    "webpack-cli": "^5.1.4"
+  }
+}
