@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { loadPlugin } from './helpers/load-plugin.mts'
-import { FakeChannel, FakeSshConnection, asTab, tempDir, tick } from './helpers/fakes.mts'
+import { FakeChannel, FakeSshConnection, asTab, tempDir, tick, waitFor } from './helpers/fakes.mts'
 import type { Archive } from '../src/types.ts'
 
 const { resolveTransport, preparePaste, REMOTE_SH } = loadPlugin().plugin
@@ -82,6 +82,16 @@ describe('host responses', () => {
     test('fails with the host output when there is no "ok" line', async () => {
         const conn = new FakeSshConnection({ stderr: 'mkdir: cannot create directory: Permission denied\n' })
         await assert.rejects(upload(conn, raw(Buffer.from('x'))), /mkdir: cannot create directory: Permission denied/)
+    })
+
+    test('reads stderr sent as plain bytes too (older SSH channel implementations)', async () => {
+        const conn = new FakeSshConnection({ close: false })
+        const p = upload(conn, raw(Buffer.from('x')))
+        await waitFor(() => conn.channels.length === 1 && conn.channels[0].eofCalled)
+        const ch = conn.channels[0]
+        ch.extendedData$.next(new Uint8Array(Buffer.from('mkdir: Permission denied\n')))
+        ch.closed$.next(undefined)
+        await assert.rejects(p, { message: 'mkdir: Permission denied' })
     })
 
     test('fails with a hint when the host prints nothing', async () => {

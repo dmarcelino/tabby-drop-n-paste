@@ -37,3 +37,16 @@
 ## Workflow follow-up
 
 - Archive the change once implementation and the manual check are done.
+
+## Manual check notes
+
+2026-11-27, Tabby 1.0.238 on macOS (arm64), host: Debian 12 container (GNU tar 1.34, bash 5.2) over SSH on localhost, plugin installed from `dist/`, driven through Chrome DevTools Protocol (real key presses, real macOS pasteboard):
+
+- Built-in SSH tab, Cmd+V, folder + PDF at the bash prompt: one upload, one paste folder, both paths typed raw (bash enables bracketed paste; `spec sheet.pdf` splits into two words, the known limitation).
+- Built-in SSH tab inside `cat` (no bracketed paste): paths single-quoted; `x;$(touch pwned).txt` arrived as `x___touch pwned_.txt`; no `pwned` file anywhere on the host; files 600, folders 700.
+- Screenshot pixels into a program with bracketed paste on: received `ESC[200~<folder>/clipboard.png ESC[201~`; PNG intact on the host; no local temp folder left.
+- Ctrl+V (session middleware) with a 60 MB file while typing `ab`: path first, then `ab`; SHA-256 identical on the host.
+- Local tab running `ssh -i <key> -p 2233 …`: upload via a second non-interactive ssh reusing those options; both paths typed.
+- Host without tar (both transports): error "Paste failed: tar not found on host" within ~0.1 s, nothing created, normal paste. Found and fixed: on Tabby's russh channels stderr arrives as `[type, bytes]`, so built-in SSH tabs showed a blank error message (also true of the original plugin).
+- 100 MB + 1 byte: refused before anything was sent.
+- Not done yet: Claude Code / Codex on the host (`[Image #1]`, and raw vs backslash-escaped paths with spaces). The test host has neither.

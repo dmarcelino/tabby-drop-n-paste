@@ -33,7 +33,8 @@ export interface Archive {
 
 export interface SshChannel {
     data$: Subscribable<Uint8Array>
-    extendedData$: Subscribable<Uint8Array>
+    /** stderr. Tabby's russh-based SSH emits `[type, data]`; plain bytes are accepted too. */
+    extendedData$: Subscribable<Uint8Array | [number, Uint8Array]>
     closed$: Subscribable<unknown>
     eof$: Subscribable<unknown>
     requestExec: (command: string) => Promise<unknown>

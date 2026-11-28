@@ -68,7 +68,7 @@ export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive)
         const done = new Promise<void>(resolve => {
             const onClose = () => { closed = true; resolve() }
             subs.push(channel.data$.subscribe(b => { out.push(Buffer.from(b)) }))
-            subs.push(channel.extendedData$.subscribe(b => { out.push(Buffer.from(b)) }))
+            subs.push(channel.extendedData$.subscribe(b => { out.push(Buffer.from(Array.isArray(b) ? b[1] : b)) }))
             subs.push(channel.closed$.subscribe({ next: onClose, complete: onClose }))
             subs.push(channel.eof$.subscribe({ next: () => {}, complete: () => {} }))
         })

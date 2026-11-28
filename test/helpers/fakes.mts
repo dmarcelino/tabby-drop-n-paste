@@ -121,7 +121,8 @@ export class FakeSshConnection implements SshConnection {
 export class FakeChannel implements SshChannel {
     behaviour: 'sh' | ScriptedHost
     data$ = new Subject<Uint8Array>()
-    extendedData$ = new Subject<Uint8Array>()
+    /** Like Tabby's russh channels: stderr arrives as [extended data type, bytes] (1 = stderr). */
+    extendedData$ = new Subject<Uint8Array | [number, Uint8Array]>()
     closed$ = new Subject<unknown>()
     eof$ = new Subject<unknown>()
     execs: string[] = []
@@ -135,7 +136,7 @@ export class FakeChannel implements SshChannel {
     private respond (b: ScriptedHost): void {
         setImmediate(() => {
             if (b.stdout) { this.data$.next(new Uint8Array(Buffer.from(b.stdout))) }
-            if (b.stderr) { this.extendedData$.next(new Uint8Array(Buffer.from(b.stderr))) }
+            if (b.stderr) { this.extendedData$.next([1, new Uint8Array(Buffer.from(b.stderr))]) }
             if (b.close !== false) { this.closed = true; this.closed$.next(undefined); this.closed$.complete() }
         })
     }
@@ -146,7 +147,7 @@ export class FakeChannel implements SshChannel {
         const child = spawn('sh', ['-c', cmd], { stdio: 'pipe' })
         this.child = child
         child.stdout.on('data', (d: Buffer) => this.data$.next(new Uint8Array(d)))
-        child.stderr.on('data', (d: Buffer) => this.extendedData$.next(new Uint8Array(d)))
+        child.stderr.on('data', (d: Buffer) => this.extendedData$.next([1, new Uint8Array(d)]))
         child.stdin.on('error', () => {}) // EPIPE when the script exits before reading everything
         child.on('close', () => { this.closed = true; this.closed$.next(undefined); this.closed$.complete() })
     }
