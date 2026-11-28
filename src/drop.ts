@@ -7,9 +7,13 @@
 // The claim must be decided synchronously, but finding the transport is asynchronous for local tabs
 // running `ssh`: so the lookup starts when the drag enters the tab, and a drop that turns out not to be
 // uploadable is re-dispatched to Tabby as a synthetic `drop` with the same files.
+//
+// With drag and drop turned off in the settings, every handler steps aside: no overlay, no lookup,
+// and drops reach Tabby untouched. The setting is read on each event, so it applies to open tabs.
 import * as fs from 'fs'
 import { log } from './log'
 import { busyTabs } from './paste'
+import { currentSettings } from './settings'
 import { resolveTransport } from './transport'
 import type { ClipItem, PluginTab, Transport } from './types'
 
@@ -147,15 +151,22 @@ export function hookDrop (tab: PluginTab, upload: DropUpload): boolean {
         ;(idle as { unref?: () => void }).unref?.() // Node (tests): never keeps the process alive
     }
 
+    // Turned off in the settings: end any drag in progress (removes its overlay) and step aside.
+    const disabled = (): boolean => {
+        if (currentSettings().dragAndDrop) { return false }
+        if (depth > 0 || lookup) { endDrag() }
+        return true
+    }
+
     const onDragEnter = (ev: DragEvent) => {
-        if (!inHost(ev) || !hasFiles(ev)) { return }
+        if (disabled() || !inHost(ev) || !hasFiles(ev)) { return }
         depth++
         startLookup()
         armIdle()
         updateOverlay()
     }
     const onDragOver = (ev: DragEvent) => {
-        if (!inHost(ev) || !hasFiles(ev)) { return }
+        if (disabled() || !inHost(ev) || !hasFiles(ev)) { return }
         ev.preventDefault() // allow the drop here, whatever Tabby's own listeners do
         if (ev.dataTransfer) { ev.dataTransfer.dropEffect = 'copy' }
         if (depth <= 0) { depth = 1; startLookup() } // still over the tab after the idle timeout ended the drag
@@ -169,7 +180,7 @@ export function hookDrop (tab: PluginTab, upload: DropUpload): boolean {
     }
     const onDragEnd = () => { if (depth > 0 || lookup) { endDrag() } }
     const onDrop = (ev: DragEvent) => {
-        if (handedBack.has(ev)) { return }
+        if (handedBack.has(ev) || disabled()) { return }
         if (!inHost(ev)) { if (depth > 0 || lookup) { endDrag() } return } // dropped elsewhere
         const known = lookup
         endDrag()

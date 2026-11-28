@@ -1,35 +1,62 @@
 // Uploading: stream one paste (a tar archive) to the host and get back the absolute path of its paste folder.
 import { spawn } from 'child_process'
 import type { Readable } from 'stream'
+import { PASTE_MARKER } from './archive'
+import { shellQuote } from './quote'
+import { currentSettings } from './settings'
 import type { Archive, SshChannel, SshConnection, SshTarget, Unsubscribable } from './types'
 
 const CHUNK = 32 * 1024
 
-// Runs on the host as `sh -c '<script>'`, with no arguments: file names only travel inside the
-// archive, never through a shell. Checks for tar before reading stdin, unpacks stdin into a new
-// paste folder $DROP_N_PASTE_DIR/YYYYMMDD-HHMMSS-<pid> (default ~/.cache/tabby-drop-n-paste), removes
-// paste folders older than 2 days (-mtime +1: at least 2 whole days; only names of exactly that
-// shape) and prints "ok <absolute path of the paste folder>". tar restores archived folder modes, so
-// a folder copied from a read-only place (0500, 0400) would stop rm -rf: an old paste folder first
-// gets u+rwx throughout (chmod -R does not follow symlinks), then is removed. Cleanup never fails a paste.
+// Runs on the host as `sh -c '<script>' [sh <upload path>]`: the upload path from the settings is the
+// only argument, single-quoted for the login shell and then used by the script only inside double
+// quotes, so no shell interprets it; file names only travel inside the archive, never through a shell.
+// The upload directory is $1, or ~/.cache/tabby-drop-n-paste when there is none; a leading "~" or "~/"
+// means $HOME (the login shell does not expand a quoted ~), and any other relative path is relative
+// to the login directory and gets "./" in front: mkdir and cd then never read a leading "-" as an
+// option, and cd never looks the path up through the host's CDPATH (which would also print it).
+// Checks for tar before reading stdin, unpacks stdin into a new paste folder
+// <upload dir>/YYYYMMDD-HHMMSS-<pid> marked with an empty PASTE_MARKER file (written before tar, so a
+// pasted item can never be mistaken for it: uniqueNames renames one with that name), removes paste
+// folders older than 2 days (-mtime +1: at least 2 whole days; only names of exactly that shape, and
+// only those holding the marker, so date-named folders the plugin did not create are left alone, even
+// in an upload directory the user chose) and prints "ok <absolute path of the paste folder>".
+// tar restores archived folder modes, so a folder copied from a read-only place (0500, 0400) would
+// stop rm -rf: an old paste folder first gets u+rwx throughout (chmod -R does not follow symlinks),
+// then is removed. Cleanup never fails a paste.
 // umask 077 keeps every new folder 700 and file 600 from the moment it is created; -o and the
 // chmod also cover root, for whom tar restores owners and archived permissions.
 // No single quotes: the script is wrapped in them.
 export const REMOTE_SH = [
     'umask 077',
     '{ command -v tar >/dev/null 2>&1 || { echo "tar not found on host" >&2; exit 127; }; }',
-    'd="${DROP_N_PASTE_DIR:-$HOME/.cache/tabby-drop-n-paste}"',
+    'd="${1:-$HOME/.cache/tabby-drop-n-paste}"',
+    '{ case "$d" in "~") d="$HOME" ;; "~/"*) d="$HOME/${d#??}" ;; /*) ;; *) d="./$d" ;; esac; }',
     'mkdir -p "$d"',
     'p="$d/$(date +%Y%m%d-%H%M%S)-$$"',
     'mkdir "$p"',
+    `: > "$p/${PASTE_MARKER}"`,
     'p="$(cd "$p" && pwd)"',
     'tar -xof - -C "$p"',
     'chmod -R go-rwx "$p"',
-    '{ find "$d" -mindepth 1 -maxdepth 1 -type d -name "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9]*" -mtime +1 -exec sh -c "chmod -R u+rwx \\"\\$@\\"; rm -rf \\"\\$@\\"" sh {} + 2>/dev/null || true; }',
+    `{ find "$d" -mindepth 1 -maxdepth 1 -type d -name "[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-[0-9]*" -mtime +1 -exec sh -c "for f in \\"\\$@\\"; do if [ -e \\"\\$f/${PASTE_MARKER}\\" ]; then chmod -R u+rwx \\"\\$f\\"; rm -rf \\"\\$f\\"; fi; done" sh {} + 2>/dev/null || true; }`,
     'echo "ok $p"',
 ].join(' && ')
 
-export const REMOTE_COMMAND = `sh -c '${REMOTE_SH}'`
+/** The command the host's login shell runs: the script, plus the upload path as its argument when one is set. */
+export function remoteCommand (uploadPath = ''): string {
+    const script = `sh -c '${REMOTE_SH}'`
+    return uploadPath ? `${script} sh ${shellQuote(uploadPath)}` : script
+}
+
+/**
+ * Refuses an upload path a login shell or ssh could mangle: control characters (newlines, tabs, …),
+ * and backslashes, which fish treats as escapes even inside single quotes.
+ */
+function checkUploadPath (uploadPath: string): void {
+    if (/[\x00-\x1f\x7f]/.test(uploadPath)) { throw new Error('upload path in Settings contains a control character') }
+    if (uploadPath.includes('\\')) { throw new Error('upload path in Settings contains a backslash') }
+}
 
 /** The paste folder from the host's reply (last "ok <folder>" line), or null. */
 function pasteFolderOf (out: string): string | null {
@@ -51,7 +78,8 @@ async function * chunks (src: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer>
 }
 
 /** Tabby's built-in SSH tab: new exec channel on the tab's existing connection. */
-export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive): Promise<string> {
+export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive, uploadPath = currentSettings().uploadPath): Promise<string> {
+    checkUploadPath(uploadPath)
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 15000 + archive.bytes / 50) })
     timeout.catch(() => {}) // only ever awaited through Promise.race
@@ -73,7 +101,7 @@ export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive)
             subs.push(channel.eof$.subscribe({ next: () => {}, complete: () => {} }))
         })
         stream = archive.open()
-        await timed(channel.requestExec(REMOTE_COMMAND))
+        await timed(channel.requestExec(remoteCommand(uploadPath)))
         // Every write races the channel closing: a host that exits early (no tar, mkdir failed)
         // stops the upload, and its own message becomes the error.
         // A write that fails because the channel is closing is reported as the host's exit.
@@ -106,9 +134,10 @@ export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive)
 }
 
 /** Upload with a separate, non-interactive `ssh` that reuses the user's own options and ~/.ssh/config (ProxyJump, keys, ControlMaster). */
-export function uploadViaSystemSsh (target: SshTarget, archive: Archive, sshBin = 'ssh'): Promise<string> {
+export function uploadViaSystemSsh (target: SshTarget, archive: Archive, sshBin = 'ssh', uploadPath = currentSettings().uploadPath): Promise<string> {
     return new Promise<string>((resolve, reject) => {
-        const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...target.prefix, target.dest, REMOTE_COMMAND]
+        checkUploadPath(uploadPath) // a throw here rejects the promise before ssh starts
+        const args = ['-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', ...target.prefix, target.dest, remoteCommand(uploadPath)]
         const env = target.agentSock ? { ...process.env, SSH_AUTH_SOCK: target.agentSock } : process.env
         const child = spawn(sshBin, args, { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env })
         const stream = archive.open()

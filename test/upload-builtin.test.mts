@@ -1,5 +1,5 @@
-// Upload over Tabby's builtin SSH connection: a new exec channel running REMOTE_SH, fed the archive.
-import { test, describe, before } from 'node:test'
+// Upload over Tabby's builtin SSH connection: a new exec channel running REMOTE_SH (with the upload path), fed the archive.
+import { test, describe, before, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeChannel, FakeSshConnection, asTab, tempDir, tick, waitFor } from './helpers/fakes.mts'
 import type { Archive } from '../src/types.ts'
 
-const { resolveTransport, preparePaste, REMOTE_SH } = loadPlugin().plugin
+const { resolveTransport, preparePaste, remoteCommand, useConfig } = loadPlugin().plugin
 const skip = process.platform === 'win32' && 'needs a POSIX sh'
 const upload = async (conn: FakeSshConnection, archive: Archive) => (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload(archive)
 /** An archive double streaming `bytes` (the host is scripted, so the content does not matter). */
@@ -23,7 +23,7 @@ const streamLength = async (archive: Archive) => { let n = 0; for await (const c
 
 describe('against a real sh', { skip }, () => {
     let dir: string
-    before(() => { dir = tempDir(); process.env.DROP_N_PASTE_DIR = dir })
+    before(() => { dir = tempDir(); useConfig({ store: { dropNPaste: { uploadPath: dir } } }) })
 
     test('unpacks files and folders on the host and returns the paste folder', async () => {
         const bytes = Buffer.from('\x89PNG\r\n\x1a\n\x00\xff binary')
@@ -36,10 +36,10 @@ describe('against a real sh', { skip }, () => {
         assert.equal(fs.readFileSync(path.join(folder, 'src', 'lib', 'b.ts'), 'utf8'), 'b')
     })
 
-    test('runs exactly `sh -c \'<REMOTE_SH>\'`, with no arguments', async () => {
+    test('runs exactly the remote command for the upload path from the settings', async () => {
         const conn = new FakeSshConnection('sh')
         await upload(conn, (await realArchive({ 'x.txt': 'x' })).archive)
-        assert.deepEqual(conn.channels[0].execs, [`sh -c '${REMOTE_SH}'`])
+        assert.deepEqual(conn.channels[0].execs, [remoteCommand(dir)])
     })
 
     test('streams in 32 KB chunks and the host gets every byte', async () => {
@@ -197,4 +197,45 @@ describe('host responses', () => {
         t.mock.timers.tick(10 * 1024 * 1024 / 50)
         await assert.rejects(p, /timeout/)
     })
+})
+
+describe('upload path from the settings', () => {
+    const okHost = () => new FakeSshConnection({ stdout: 'ok /x/20260101-120000-42\n' })
+    const setPath = (uploadPath: unknown) => useConfig({ store: { dropNPaste: { uploadPath } } })
+    afterEach(() => useConfig(null))
+
+    test('the exec carries the quoted upload path when one is set', async () => {
+        setPath('/data/my uploads')
+        const conn = okHost()
+        await upload(conn, raw(Buffer.from('x')))
+        assert.deepEqual(conn.channels[0].execs, [remoteCommand('/data/my uploads')])
+        assert.ok(conn.channels[0].execs[0].endsWith(" sh '/data/my uploads'"))
+    })
+
+    test('the exec is the script alone when no upload path is set', async () => {
+        setPath('   ')
+        const conn = okHost()
+        await upload(conn, raw(Buffer.from('x')))
+        assert.deepEqual(conn.channels[0].execs, [remoteCommand('')])
+    })
+
+    test('reads the setting at upload time, so a change applies to a transport resolved earlier', async () => {
+        const conn = okHost()
+        const transport = (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!
+        setPath('/later')
+        await transport.upload(raw(Buffer.from('x')))
+        assert.deepEqual(conn.channels[0].execs, [remoteCommand('/later')])
+    })
+
+    for (const [label, bad, why] of [
+        ['a newline', '/data/a\nb', 'a control character'], ['a tab', '/data/a\tb', 'a control character'], ['DEL', '/data/a\x7fb', 'a control character'],
+        ['a backslash (fish reads it as an escape)', 'uploads\\', 'a backslash'],
+    ]) {
+        test(`an upload path with ${label} is refused before any channel is opened`, async () => {
+            setPath(bad)
+            const conn = okHost()
+            await assert.rejects(upload(conn, raw(Buffer.from('x'))), new RegExp(`upload path in Settings contains ${why}`))
+            assert.equal(conn.channels.length, 0)
+        })
+    }
 })

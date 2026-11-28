@@ -1,5 +1,5 @@
 // Loads the built plugin (dist/index.js, what Tabby loads) with its host dependencies
-// (@angular/core, tabby-terminal, electron) replaced by local stubs, and with HOME pointed at a
+// (@angular/*, tabby-core, tabby-settings, tabby-terminal, electron) replaced by local stubs, and with HOME pointed at a
 // temporary directory so the plugin's log file never lands in the real home directory.
 import Module, { createRequire } from 'node:module'
 import fs from 'node:fs'
@@ -11,7 +11,10 @@ import type { DropNPasteDecorator } from '../../src/terminalDecorator.ts'
 
 export type Plugin = typeof PluginApi
 
-interface NgProvider { provide: unknown, multi: boolean, useFactory: () => DropNPasteDecorator }
+export interface NgProvider { provide: unknown, multi: boolean, useFactory?: (...deps: unknown[]) => DropNPasteDecorator, useClass?: new () => unknown, deps?: unknown[] }
+
+/** The ConfigService Angular injects, as far as the plugin uses it: `store.dropNPaste`, and save(). */
+export interface FakeConfig { store: { dropNPaste: { uploadPath: unknown, dragAndDrop: unknown } }, saves: number, save: () => Promise<void> }
 export interface StubTerminalDecorator { subscriptions: unknown[] }
 export interface StubTabbyTerminal { TerminalDecorator: new () => StubTerminalDecorator, SessionMiddleware: new () => unknown }
 export interface RecordingSubject { values: unknown[] }
@@ -23,6 +26,10 @@ const BUNDLE = path.join(root, 'dist', 'index.js')
 
 const STUBS: Record<string, string> = {
     '@angular/core': path.join(here, 'stubs', 'angular-core.cts'),
+    '@angular/common': path.join(here, 'stubs', 'angular-common.cts'),
+    '@angular/forms': path.join(here, 'stubs', 'angular-forms.cts'),
+    'tabby-core': path.join(here, 'stubs', 'tabby-core.cts'),
+    'tabby-settings': path.join(here, 'stubs', 'tabby-settings.cts'),
     'tabby-terminal': path.join(here, 'stubs', 'tabby-terminal.cts'),
     electron: path.join(here, 'stubs', 'electron.cts'),
 }
@@ -31,13 +38,15 @@ export interface Loaded {
     plugin: Plugin
     electron: StubElectron
     tabbyTerminal: StubTabbyTerminal
-    ngConfig: { providers: NgProvider[] }
+    ngConfig: { providers: NgProvider[], imports?: unknown[], declarations?: unknown[] }
+    /** The config every decorator from createDecorator() is given (what Angular would inject); tests change its store. */
+    config: FakeConfig
     home: string
     root: string
     logFile: string
     /** Host modules the bundle has asked for so far, in order. */
     requested: string[]
-    /** The (unexported) DropNPasteDecorator, built the way Angular would. */
+    /** The (unexported) DropNPasteDecorator, built the way Angular would: by its factory, given `config`. */
     createDecorator: () => DropNPasteDecorator
 }
 
@@ -69,11 +78,17 @@ export function loadPlugin (): Loaded {
     }
 
     const require = createRequire(import.meta.url)
-    const angular = require(STUBS['@angular/core']) as { modules: { providers: NgProvider[] }[] }
+    const angular = require(STUBS['@angular/core']) as { modules: Loaded['ngConfig'][] }
     const tabbyTerminal = require(STUBS['tabby-terminal']) as StubTabbyTerminal
     const electron = require(STUBS.electron) as StubElectron
     const plugin = require(BUNDLE) as Plugin
     const ngConfig = angular.modules[0]
+    const config: FakeConfig = {
+        store: { dropNPaste: { uploadPath: '', dragAndDrop: true } },
+        saves: 0,
+        save () { this.saves++; return Promise.resolve() },
+    }
+    const decoratorProvider = ngConfig.providers.find(p => p.provide === tabbyTerminal.TerminalDecorator)!
 
     loaded = {
         plugin,
@@ -84,7 +99,8 @@ export function loadPlugin (): Loaded {
         root,
         logFile: path.join(home, '.tabby-drop-n-paste.log'),
         requested,
-        createDecorator: () => ngConfig.providers[0].useFactory(),
+        config,
+        createDecorator: () => decoratorProvider.useFactory!(config),
     }
     return loaded
 }

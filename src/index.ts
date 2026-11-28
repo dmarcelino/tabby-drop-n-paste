@@ -7,8 +7,13 @@
 // they are packed into one tar stream, sent over the tab's existing SSH connection and unpacked by
 // the host's own `sh` and `tar` into a new paste folder (nothing to install there); the absolute
 // path of every pasted item is typed at the cursor. Anything else (text, local tabs) pastes normally.
+// Tabby → Settings → Drop & Paste sets the upload directory on the host and turns drag-and-drop on or off.
 import './log' // must stay first: logs "loaded v…" before anything else is loaded
 import { NgModule } from '@angular/core'
+import { CommonModule } from '@angular/common'
+import { FormsModule } from '@angular/forms'
+import TabbyCoreModule, { ConfigProvider, ConfigService } from 'tabby-core'
+import { SettingsTabProvider } from 'tabby-settings'
 import { TerminalDecorator } from 'tabby-terminal'
 import { LimitError, blobName, preparePaste } from './archive'
 import { clipboardFilePaths, collectItems } from './clipboard'
@@ -17,18 +22,25 @@ import { droppedItems } from './drop'
 import { findLocalSsh, parseSshCommand, tokenizeCommandLine } from './localSsh'
 import { DropNPasteMiddleware } from './middleware'
 import { pasteItems } from './paste'
+import { DEFAULT_UPLOAD_DIR, DropNPasteConfigProvider, currentSettings, useConfig } from './settings'
+import { DropNPasteSettingsComponent, DropNPasteSettingsTabProvider } from './settingsTab'
 import { DropNPasteDecorator } from './terminalDecorator'
 import { resolveTransport } from './transport'
-import { REMOTE_SH, uploadViaSystemSsh } from './upload'
+import { REMOTE_SH, remoteCommand, uploadViaSystemSsh } from './upload'
 
 installDiagnostics()
 
 @NgModule({
+    imports: [CommonModule, FormsModule, TabbyCoreModule],
+    declarations: [DropNPasteSettingsComponent],
     providers: [
-        { provide: TerminalDecorator, useFactory: () => new DropNPasteDecorator(), multi: true },
+        // Built before the first terminal tab attaches: hands Tabby's config to currentSettings() first.
+        { provide: TerminalDecorator, useFactory: (config: ConfigService) => { useConfig(config); return new DropNPasteDecorator() }, deps: [ConfigService], multi: true },
+        { provide: ConfigProvider, useClass: DropNPasteConfigProvider, multi: true },
+        { provide: SettingsTabProvider, useClass: DropNPasteSettingsTabProvider, multi: true },
     ],
 })
 export default class DropNPasteModule {}
 
-export { DropNPasteMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, parseSshCommand, tokenizeCommandLine, findLocalSsh, resolveTransport, uploadViaSystemSsh }
+export { DropNPasteMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, remoteCommand, parseSshCommand, tokenizeCommandLine, findLocalSsh, resolveTransport, uploadViaSystemSsh, DEFAULT_UPLOAD_DIR, currentSettings, useConfig }
 export type * from './types'

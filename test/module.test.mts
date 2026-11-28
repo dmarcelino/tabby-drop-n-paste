@@ -3,27 +3,74 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { loadPlugin } from './helpers/load-plugin.mts'
+import { loadPlugin, type NgProvider } from './helpers/load-plugin.mts'
+import { createRequire } from 'node:module'
 import { FakeClipboard, FakeTab } from './helpers/fakes.mts'
 
-const { plugin, ngConfig, tabbyTerminal, logFile, root, requested, electron, createDecorator } = loadPlugin()
+const { plugin, ngConfig, tabbyTerminal, logFile, root, requested, electron, createDecorator, config } = loadPlugin()
 const requestedAtLoad = [...requested]
+const stub = createRequire(import.meta.url)
+const tabbyCore = stub('./helpers/stubs/tabby-core.cts') as { ConfigProvider: new () => unknown, ConfigService: new () => unknown, default: unknown }
+const tabbySettings = stub('./helpers/stubs/tabby-settings.cts') as { SettingsTabProvider: new () => unknown }
+const angularCommon = stub('./helpers/stubs/angular-common.cts') as { CommonModule: unknown }
+const angularForms = stub('./helpers/stubs/angular-forms.cts') as { FormsModule: unknown }
+const providersOf = (token: unknown): NgProvider[] => ngConfig.providers.filter(p => p.provide === token)
 
 test('exports stay stable', () => {
     assert.deepEqual(Object.keys(plugin).sort(), [
-        'DropNPasteMiddleware', 'LimitError', 'REMOTE_SH', 'blobName', 'clipboardFilePaths', 'collectItems', 'default', 'droppedItems',
-        'findLocalSsh', 'parseSshCommand', 'pasteItems', 'preparePaste', 'resolveTransport', 'tokenizeCommandLine',
-        'uploadViaSystemSsh',
+        'DEFAULT_UPLOAD_DIR', 'DropNPasteMiddleware', 'LimitError', 'REMOTE_SH', 'blobName', 'clipboardFilePaths', 'collectItems',
+        'currentSettings', 'default', 'droppedItems', 'findLocalSsh', 'parseSshCommand', 'pasteItems', 'preparePaste', 'remoteCommand', 'resolveTransport',
+        'tokenizeCommandLine', 'uploadViaSystemSsh', 'useConfig',
     ])
     assert.equal(typeof plugin.default, 'function')
 })
 
-test('registers exactly one TerminalDecorator (multi provider)', () => {
-    assert.equal(ngConfig.providers.length, 1)
-    const [provider] = ngConfig.providers
-    assert.equal(provider.provide, tabbyTerminal.TerminalDecorator)
-    assert.equal(provider.multi, true)
-    assert.ok(provider.useFactory() instanceof tabbyTerminal.TerminalDecorator)
+test('registers one TerminalDecorator, one ConfigProvider and one SettingsTabProvider, all multi', () => {
+    assert.equal(ngConfig.providers.length, 3)
+    for (const token of [tabbyTerminal.TerminalDecorator, tabbyCore.ConfigProvider, tabbySettings.SettingsTabProvider]) {
+        const found = providersOf(token)
+        assert.equal(found.length, 1)
+        assert.equal(found[0].multi, true)
+    }
+})
+
+test('the decorator factory is given ConfigService and hands it to the settings', () => {
+    const [provider] = providersOf(tabbyTerminal.TerminalDecorator)
+    assert.deepEqual(provider.deps, [tabbyCore.ConfigService])
+    const injected = { store: { dropNPaste: { uploadPath: '/from/angular', dragAndDrop: false } } }
+    try {
+        assert.ok(provider.useFactory!(injected) instanceof tabbyTerminal.TerminalDecorator)
+        assert.deepEqual(plugin.currentSettings(), { uploadPath: '/from/angular', dragAndDrop: false })
+    } finally { createDecorator() } // back to the shared test config
+    assert.deepEqual(plugin.currentSettings(), { uploadPath: '', dragAndDrop: true })
+})
+
+test('config defaults: no upload path, drag and drop on', () => {
+    const [provider] = providersOf(tabbyCore.ConfigProvider)
+    const instance = new provider.useClass!() as { defaults: unknown }
+    assert.ok(instance instanceof tabbyCore.ConfigProvider)
+    assert.deepEqual(instance.defaults, { dropNPaste: { uploadPath: '', dragAndDrop: true } })
+})
+
+test('the Settings sidebar entry is "Drop & Paste" and shows the settings component', () => {
+    const [provider] = providersOf(tabbySettings.SettingsTabProvider)
+    const tab = new provider.useClass!() as { id: string, title: string, icon: string, getComponentType: () => unknown }
+    assert.ok(tab instanceof tabbySettings.SettingsTabProvider)
+    assert.deepEqual([tab.id, tab.title, tab.icon], ['drop-n-paste', 'Drop & Paste', 'upload'])
+    assert.deepEqual(ngConfig.declarations, [tab.getComponentType()])
+})
+
+test('the module imports CommonModule, FormsModule and Tabby\'s core module (for <toggle>)', () => {
+    assert.deepEqual(ngConfig.imports, [angularCommon.CommonModule, angularForms.FormsModule, tabbyCore.default])
+})
+
+test('the default upload directory is the one REMOTE_SH falls back to', () => {
+    assert.ok(plugin.DEFAULT_UPLOAD_DIR.startsWith('~/'))
+    assert.ok(plugin.REMOTE_SH.includes(`d="\${1:-$HOME/${plugin.DEFAULT_UPLOAD_DIR.slice(2)}}"`))
+})
+
+test('a fresh config gives the defaults', () => {
+    assert.deepEqual(config.store.dropNPaste, { uploadPath: '', dragAndDrop: true })
 })
 
 test('logs the version from package.json on load, in the home directory', () => {
@@ -39,8 +86,8 @@ test('rotates the log once it grows past 200 KB', () => {
     assert.match(fs.readFileSync(logFile, 'utf8'), /no electron clipboard available\n$/)
 })
 
-test('takes @angular/core and tabby-terminal from Tabby at load, but not electron', () => {
-    assert.deepEqual(requestedAtLoad, ['@angular/core', 'tabby-terminal'])
+test('takes Angular and Tabby modules from Tabby at load, but not electron', () => {
+    assert.deepEqual([...requestedAtLoad].sort(), ['@angular/common', '@angular/core', '@angular/forms', 'tabby-core', 'tabby-settings', 'tabby-terminal'])
 })
 
 test('loads electron only when a paste reads the clipboard', async () => {
@@ -53,7 +100,7 @@ test('loads electron only when a paste reads the clipboard', async () => {
 
 test('the bundle requires host modules instead of inlining them', () => {
     const bundle = fs.readFileSync(path.join(root, 'dist', 'index.js'), 'utf8')
-    for (const m of ['@angular/core', 'tabby-terminal', 'electron']) {
+    for (const m of ['@angular/core', '@angular/common', '@angular/forms', 'tabby-core', 'tabby-settings', 'tabby-terminal', 'electron']) {
         assert.ok(bundle.includes(`require("${m}")`), `require("${m}") missing`)
     }
     assert.doesNotMatch(bundle, /node_modules[\\/](@angular|rxjs|tabby-)/)

@@ -1,6 +1,7 @@
 // Delivering uploaded paths to the terminal, and the per-tab state shared by all paste entry points.
 import { LimitError, preparePaste, type PreparedPaste } from './archive'
 import { log } from './log'
+import { shellQuote } from './quote'
 import { resolveTransport } from './transport'
 import type { ClipItem, NotificationKind, PluginTab, Transport } from './types'
 
@@ -15,11 +16,6 @@ export const busyTabs = new WeakSet<PluginTab>()
 const lastHandled = new WeakMap<PluginTab, number>() // tab -> timestamp of the last paste this plugin took over
 export const markHandled = (tab: PluginTab): void => { lastHandled.set(tab, Date.now()) }
 export const handledRecently = (tab: PluginTab): boolean => Date.now() - (lastHandled.get(tab) || 0) < 1500
-
-/** Single-quotes a path for a POSIX shell when it holds anything a shell would interpret. */
-export function shellQuote (p: string): string {
-    return /^[A-Za-z0-9_./@%+=:,-]+$/.test(p) ? p : `'${p.replace(/'/g, "'\\''")}'`
-}
 
 /**
  * Upload all items as one paste and call emit(buffer) with the typed paths.

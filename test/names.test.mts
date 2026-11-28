@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeSshConnection, asTab, tempDir } from './helpers/fakes.mts'
 
-const { preparePaste, resolveTransport, uploadViaSystemSsh, REMOTE_SH } = loadPlugin().plugin
+const { preparePaste, resolveTransport, uploadViaSystemSsh, REMOTE_SH, remoteCommand, useConfig } = loadPlugin().plugin
 const skip = process.platform === 'win32' && 'needs a POSIX sh'
 const FAKE_SSH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers', 'fake-ssh.cts')
 const NASTY = ['x;$(touch pwned).txt', "q'uote`touch pwned2`", 'a b|touch pwned3', '-rf --no-preserve-root', '$HOME.txt']
@@ -42,12 +42,12 @@ test('the remote command is fixed text: no name appears in it', () => {
 
 test('builtin SSH: names arrive exactly and only through the archive', { skip }, async () => {
     const dir = tempDir()
-    process.env.DROP_N_PASTE_DIR = dir
+    useConfig({ store: { dropNPaste: { uploadPath: dir } } })
     const cwd = process.cwd()
     const before = fs.readdirSync(cwd)
     const conn = new FakeSshConnection('sh')
     const folder = await (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload((await nastyPaste()).archive)
-    assert.deepEqual(conn.channels[0].execs, [`sh -c '${REMOTE_SH}'`])
+    assert.deepEqual(conn.channels[0].execs, [remoteCommand(dir)])
     assertUnpacked(folder, dir)
     assert.deepEqual(fs.readdirSync(cwd), before)
 })
@@ -55,12 +55,12 @@ test('builtin SSH: names arrive exactly and only through the archive', { skip },
 test('system ssh: names arrive exactly and only through the archive', { skip }, async () => {
     const dir = tempDir()
     const log = path.join(tempDir(), 'fake-ssh.json')
-    process.env.DROP_N_PASTE_DIR = dir
+    useConfig({ store: { dropNPaste: { uploadPath: dir } } })
     process.env.FAKE_SSH_LOG = log
     fs.chmodSync(FAKE_SSH, 0o755)
     const folder = await uploadViaSystemSsh({ prefix: [], dest: 'h' }, (await nastyPaste()).archive, FAKE_SSH)
     const { args } = JSON.parse(fs.readFileSync(log, 'utf8')) as { args: string[] }
     for (const n of NASTY) { assert.ok(!args.some(a => a.includes(n)), `${n} in ssh argv`) }
-    assert.equal(args[args.length - 1], `sh -c '${REMOTE_SH}'`)
+    assert.equal(args[args.length - 1], remoteCommand(dir))
     assertUnpacked(folder, dir)
 })

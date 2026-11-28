@@ -13,13 +13,21 @@ export const MAX_PASTE_FILES = 1000
 export class LimitError extends Error {}
 
 /**
+ * The empty file the host script puts in every paste folder it creates. Cleanup only removes
+ * date-named folders holding it, so folders of the same shape that the plugin did not create
+ * (in an upload directory the user chose) are never deleted.
+ */
+export const PASTE_MARKER = '.tabby-drop-n-paste'
+
+/**
  * Keeps every top-level name unique: `notes.txt`, `notes (2).txt`, `notes (3).txt`, `Makefile (2)`, ...
  * Names are compared ignoring case and Unicode normalisation, as a case-insensitive host file system
  * (macOS) would: `Notes.txt` then `notes.txt` gives `notes (2).txt`. Each keeps its own spelling.
+ * PASTE_MARKER counts as taken, so a pasted item never replaces the paste folder's marker.
  */
 export function uniqueNames (names: string[]): string[] {
-    const used = new Set<string>()
     const key = (name: string) => name.normalize('NFC').toLowerCase()
+    const used = new Set<string>([key(PASTE_MARKER)])
     return names.map(original => {
         const ext = path.posix.extname(original)
         const stem = original.slice(0, original.length - ext.length)

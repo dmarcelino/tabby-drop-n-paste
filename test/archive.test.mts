@@ -173,6 +173,13 @@ describe('shell syntax in names', () => {
 })
 
 describe('duplicate top-level names', () => {
+    test('an item named like the paste folder\'s marker is renamed, so it never replaces the marker', async () => {
+        const a = files({ '.tabby-drop-n-paste': 'mine' })
+        const b = files({ '.TABBY-DROP-N-PASTE': 'also mine' }) // a separate folder: one name on a case-insensitive disk
+        const p = await preparePaste([item(path.join(a, '.tabby-drop-n-paste')), item(path.join(b, '.TABBY-DROP-N-PASTE'))])
+        assert.deepEqual(p.names, ['.tabby-drop-n-paste (2)', '.TABBY-DROP-N-PASTE (3)'])
+    })
+
     test('the later items get " (2)", " (3)" before the extension', async () => {
         const dirs = [files({ 'notes.txt': '1' }), files({ 'notes.txt': '2' }), files({ 'notes.txt': '3' })]
         const p = await preparePaste(dirs.map(d => item(path.join(d, 'notes.txt'))))

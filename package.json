@@ -34,10 +34,13 @@
   "author": "Dario Marcelino",
   "license": "MIT",
   "devDependencies": {
+    "@angular/common": "^15.2.10",
     "@angular/core": "^15.2.10",
+    "@angular/forms": "^15.2.10",
     "@types/node": "^24.19.4",
     "rxjs": "^7.8.2",
     "tabby-core": "^1.0.231-nightly.0",
+    "tabby-settings": "^1.0.231-nightly.0",
     "tabby-terminal": "^1.0.231-nightly.0",
     "tar": "^7.5.24",
     "ts-loader": "^9.6.2",

@@ -4,10 +4,10 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadPlugin } from './helpers/load-plugin.mts'
-import { FakeTab, asTab, tempDir } from './helpers/fakes.mts'
+import { FakeSshConnection, FakeTab, asTab, tempDir } from './helpers/fakes.mts'
 import type { Archive, ClipItem, PluginTab, Transport } from '../src/types.ts'
 
-const { pasteItems } = loadPlugin().plugin
+const { pasteItems, remoteCommand, useConfig } = loadPlugin().plugin
 const FOLDER = '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42'
 let src: string
 const item = (name: string, content = 'x'): ClipItem => { const p = path.join(src, name); fs.writeFileSync(p, content); return { kind: 'path', path: p } }
@@ -184,5 +184,31 @@ describe('clipboard pixels', () => {
         const r = await run(new FakeTab(), [pixels, { kind: 'path', path: big }])
         assert.equal(r.ok, false)
         assert.deepEqual(fs.readdirSync(tmp), [])
+    })
+})
+
+describe('upload path from the settings', () => {
+    afterEach(() => useConfig(null))
+    const sshTab = (conn: FakeSshConnection) => { const tab = new FakeTab(); tab.sshSession = { ssh: conn }; return tab }
+
+    test('the path from the settings is the one sent to the host', async () => {
+        useConfig({ store: { dropNPaste: { uploadPath: '  ~/uploads  ' } } })
+        const conn = new FakeSshConnection({ stdout: 'ok /home/u/uploads/20260101-120000-42\n' })
+        const tab = sshTab(conn)
+        const emitted: Buffer[] = []
+        assert.equal(await pasteItems(tab, [item('a.txt')], b => emitted.push(b)), true)
+        assert.deepEqual(conn.channels[0].execs, [remoteCommand('~/uploads')])
+        assert.match(emitted.join(''), /\/home\/u\/uploads\/20260101-120000-42\/a\.txt/)
+    })
+
+    test('an upload path with a control character fails the paste with a notification', async () => {
+        useConfig({ store: { dropNPaste: { uploadPath: '/data/a\nb' } } })
+        const conn = new FakeSshConnection({ stdout: 'ok /x/20260101-120000-42\n' })
+        const tab = sshTab(conn)
+        const emitted: Buffer[] = []
+        assert.equal(await pasteItems(tab, [item('a.txt')], b => emitted.push(b)), false)
+        assert.deepEqual(emitted, [])
+        assert.equal(conn.channels.length, 0)
+        assert.deepEqual(tab.notesOf('error'), ['Paste failed: upload path in Settings contains a control character'])
     })
 })

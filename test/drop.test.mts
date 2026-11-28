@@ -17,7 +17,7 @@ const fakeDocument = new FakeDocument()
 ;(globalThis as { document?: unknown }).document = fakeDocument // must exist before the plugin loads
 installDragGlobals() // the hand-back builds a DataTransfer and a DragEvent
 
-const { plugin, electron, createDecorator } = loadPlugin()
+const { plugin, electron, createDecorator, config } = loadPlugin()
 const { droppedItems } = plugin
 const posixOnly = process.platform === 'win32' && 'needs a POSIX sh'
 const FAKE_SSH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers', 'fake-ssh.cts')
@@ -44,7 +44,7 @@ before(() => {
     // Local tabs running `ssh` upload through a second `ssh`: here the fake one, first on PATH.
     uploads = tempDir()
     sshLog = path.join(tempDir(), 'fake-ssh.json')
-    process.env.DROP_N_PASTE_DIR = uploads
+    config.store.dropNPaste.uploadPath = uploads
     process.env.FAKE_SSH_LOG = sshLog
     if (process.platform !== 'win32') {
         const bin = tempDir()
@@ -557,5 +557,87 @@ describe('overlay while busy (4.2)', () => {
         assert.equal(overlayOf(tab)?.textContent, 'Drop to upload to myhost')
         drag('dragleave', tab.host, [file])
         assert.equal(overlayOf(tab), undefined)
+    })
+})
+
+describe('drag and drop turned off in the settings', () => {
+    const file = () => fakeFile('report.pdf', { path: report })
+    /** Sets the toggle in the config the decorators were given, and turns it back on when the test ends. */
+    const setDragAndDrop = (t: TestContext | null, on: boolean) => {
+        config.store.dropNPaste.dragAndDrop = on
+        if (t) { t.after(() => setDragAndDrop(null, true)) }
+    }
+
+    test('a drop on a built-in SSH tab reaches Tabby unchanged: nothing uploaded, no notification', async (t) => {
+        setDragAndDrop(t, false)
+        const conn = hostOk()
+        const { tab, tabby } = hooked(t, { ssh: conn })
+        const ev = dropOn(tab.textarea, [file()])
+        assert.equal(ev.defaultPrevented, false)
+        assert.equal(ev.propagationStopped, false)
+        assert.equal(tabby.length, 1, 'Tabby gets the drop')
+        assert.equal(tabby[0].ev, ev, 'the same event, not a hand-back')
+        await settle()
+        assert.equal(conn.channels.length, 0)
+        assert.deepEqual(tab.inputs, [])
+        assert.deepEqual(handBacks(tab), [])
+        assert.deepEqual(tab.notes, [])
+    })
+
+    test('dragging over an SSH tab shows no overlay and does not take the dragover', async (t) => {
+        setDragAndDrop(t, false)
+        const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
+        drag('dragenter', tab.host, [file()])
+        const over = drag('dragover', tab.host, [file()])
+        await settle()
+        drag('dragover', tab.host, [file()])
+        assert.equal(over.defaultPrevented, false)
+        assert.equal(overlayOf(tab), undefined)
+    })
+
+    test('the transport is never looked up', async (t) => {
+        setDragAndDrop(t, false)
+        const { tab, tabby } = hooked(t, sshTabRunning('user@myhost'))
+        let lookups = 0
+        const original = tab.session!.getChildProcesses!
+        tab.session!.getChildProcesses = async () => { lookups++; return original() }
+        dropOn(tab.host, [file()])
+        await settle()
+        assert.equal(lookups, 0)
+        assert.equal(tabby.length, 1)
+    })
+
+    test('turned back on, the same tab and listeners upload again', async (t) => {
+        setDragAndDrop(t, false)
+        const conn = hostOk()
+        const { tab, tabby } = hooked(t, { ssh: conn })
+        dropOn(tab.textarea, [file()])
+        assert.equal(tabby.length, 1)
+        setDragAndDrop(null, true)
+        const ev = dropOn(tab.textarea, [file()])
+        assert.ok(claimed(ev))
+        await waitFor(() => tab.inputs.length === 1)
+        assert.deepEqual(tab.inputs, ['/remote/p/report.pdf '])
+        assert.equal(tabby.length, 1, 'only the first drop reached Tabby')
+    })
+
+    test('turned off mid-drag, the overlay goes on the next dragover', async (t) => {
+        const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
+        t.after(() => setDragAndDrop(null, true))
+        drag('dragenter', tab.host, [file()])
+        await waitFor(() => !!overlayOf(tab))
+        setDragAndDrop(null, false)
+        drag('dragover', tab.host, [file()])
+        assert.equal(overlayOf(tab), undefined)
+    })
+
+    test('pastes still upload', async (t) => {
+        setDragAndDrop(t, false)
+        electron.clipboard = FakeClipboard.withFiles([report])
+        const conn = hostOk()
+        const { tab } = hooked(t, { ssh: conn })
+        await tab.paste()
+        assert.equal(conn.channels.length, 1)
+        assert.deepEqual(tab.inputs, ['/remote/p/report.pdf '])
     })
 })

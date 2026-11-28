@@ -7,7 +7,7 @@ import path from 'node:path'
 import { loadPlugin, type RecordingSubject } from './helpers/load-plugin.mts'
 import { FakeClipboard, FakeDocument, FakeSshConnection, FakeTab, dragData, fakeFile, tempDir, waitFor } from './helpers/fakes.mts'
 
-const { plugin, electron, createDecorator } = loadPlugin()
+const { plugin, electron, createDecorator, config } = loadPlugin()
 const fakeDocument = new FakeDocument()
 ;(globalThis as { document?: unknown }).document = fakeDocument // drops are hooked only where there is a document
 const { DropNPasteMiddleware } = plugin
@@ -18,7 +18,7 @@ let src: string
 
 before(() => {
     uploads = tempDir()
-    process.env.DROP_N_PASTE_DIR = uploads
+    config.store.dropNPaste.uploadPath = uploads
     src = tempDir()
     fs.mkdirSync(path.join(src, 'project', 'lib'), { recursive: true })
     fs.writeFileSync(path.join(src, 'project', 'README.md'), '# project')
