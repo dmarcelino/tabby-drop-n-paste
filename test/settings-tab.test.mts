@@ -5,11 +5,11 @@ import { createRequire } from 'node:module'
 import { loadPlugin, type FakeConfig } from './helpers/load-plugin.mts'
 
 const { ngConfig, config } = loadPlugin()
-const angular = createRequire(import.meta.url)('./helpers/stubs/angular-core.cts') as { components: { cls: unknown, config: { template: string } }[] }
+const angular = createRequire(import.meta.url)('./helpers/stubs/angular-core.cts') as { components: { cls: unknown, config: { template: string, styles?: string[] } }[] }
 
 type SettingsComponent = new (config: FakeConfig) => { config: FakeConfig, defaultUploadDir: string }
 const Component = ngConfig.declarations![0] as SettingsComponent
-const { template } = angular.components.find(c => c.cls === Component)!.config
+const { template, styles = [] } = angular.components.find(c => c.cls === Component)!.config
 
 /** The opening tag of the first `<name …>` element in the template, attributes included. */
 const tag = (name: string): string => {
@@ -49,6 +49,11 @@ test('the upload path is a text field bound to the config, saved on every change
     assert.doesNotMatch(input, /\bvalue=/, 'the default is only a placeholder, never a value')
     assert.match(input, /\[\(ngModel\)\]="config\.store\.dropNPaste\.uploadPath"/)
     assert.match(input, /\(ngModelChange\)="config\.save\(\)"/)
+})
+
+test('the upload path field fills its row, so the whole default path shows in the placeholder', () => {
+    assert.match(tag('input'), /class="form-control upload-path"/)
+    assert.match(styles.join('\n'), /\.upload-path\s*\{[^}]*flex:\s*1 1 auto/)
 })
 
 test('drag and drop is Tabby\'s toggle bound to the config, saved on every change', () => {

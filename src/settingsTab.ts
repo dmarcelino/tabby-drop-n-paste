@@ -17,7 +17,7 @@ export const SETTINGS_TEMPLATE = `
         <div class="title">Upload path on host</div>
     </div>
     <input
-        class="form-control"
+        class="form-control upload-path"
         type="text"
         spellcheck="false"
         [placeholder]="defaultUploadDir"
@@ -37,7 +37,11 @@ export const SETTINGS_TEMPLATE = `
 </div>
 `
 
-@Component({ template: SETTINGS_TEMPLATE })
+// Tabby's .form-line keeps a text input at its own narrow width, which cut the default path off in
+// the placeholder: the field grows to fill the row instead, a little apart from its label.
+export const SETTINGS_STYLES = '.upload-path { flex: 1 1 auto; min-width: 0; margin-left: 1rem; }'
+
+@Component({ template: SETTINGS_TEMPLATE, styles: [SETTINGS_STYLES] })
 export class DropNPasteSettingsComponent {
     readonly defaultUploadDir = DEFAULT_UPLOAD_DIR
     config: ConfigService

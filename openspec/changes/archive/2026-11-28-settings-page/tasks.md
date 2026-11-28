@@ -36,7 +36,19 @@
 
 ## 6. Manual check in Tabby
 
-- [ ] 6.1 Build, install into Tabby and check by hand: the **Drop & Paste** entry appears in the Settings sidebar; on a fresh config the field shows `~/.cache/tabby-drop-n-paste` in a subdued color (add `input::placeholder { opacity: .5 }` to the component if it is not clearly subdued) and the toggle is on; typing `~/uploads` then pasting in an already open SSH tab uploads under `$HOME/uploads`; clearing the field shows the placeholder again and the next paste goes to the default; the toggle off makes a drop on an SSH tab type the local path with no overlay; both settings survive a Tabby restart. Record the result in the commit message.
+- [x] 6.1 Build, install into Tabby and check by hand: the **Drop & Paste** entry appears in the Settings sidebar; on a fresh config the field shows `~/.cache/tabby-drop-n-paste` in a subdued color (add `input::placeholder { opacity: .5 }` to the component if it is not clearly subdued) and the toggle is on; typing `~/uploads` then pasting in an already open SSH tab uploads under `$HOME/uploads`; clearing the field shows the placeholder again and the next paste goes to the default; the toggle off makes a drop on an SSH tab type the local path with no overlay; both settings survive a Tabby restart. Record the result in the commit message.
+
+## Manual check notes
+
+2026-11-28, Tabby 1.0.238 on macOS arm64, host: the Debian 12 test container (GNU tar, bash) over SSH on localhost:2233. The plugin was installed from `dist/` as `tabby-drop-n-paste`, and the old `tabby-paste-plus` copy was moved out of the plugin folder. Tabby was driven over the Chrome DevTools Protocol: real `Input.insertText`, key and mouse events on the settings page, `tab.paste()` with a copied file on the clipboard, and `Input.dispatchDragEvent` drops with a real local path. Both kinds of SSH tab were used: a built-in SSH tab logged in with a key, and a local tab running `ssh -i … -p 2233 tester@127.0.0.1`. Both were opened before any setting changed.
+
+- **Page**: **Drop & Paste** is in the Settings sidebar (upload icon). The page shows the title, **Upload path on host** and **Enable drag and drop files and folders to upload**. On a fresh config the field is empty with the placeholder `~/.cache/tabby-drop-n-paste`, in `rgb(122,122,122)` against `rgb(202,202,202)` for typed text, so no extra placeholder style was needed. The toggle is on.
+- **Field too narrow**: Tabby's `.form-line` kept the input at about 178 px in an 820 px window, so the placeholder was cut off at `~/.cache/tabby-drop-n-pa`. **Fixed**: the field grows to fill its row (`.upload-path` style in `src/settingsTab.ts`, test in `test/settings-tab.test.mts`).
+- **Typing `~/uploads`**: saved at once (`uploadPath: ~/uploads` in `config.yaml`). A paste in the open built-in SSH tab landed in `/home/tester/uploads/20261128-234802-523/` and its path was typed. The paste folder held the empty `.tabby-drop-n-paste` marker, the folder was 700 and the files 600. A paste in the local tab running `ssh` uploaded through system ssh into `~/uploads` as well.
+- **Clearing the field** (select all, Backspace): the placeholder came back, the config became `dropNPaste: {}`, and the next paste went to `/home/tester/.cache/tabby-drop-n-paste/…`.
+- **Toggle off** (mouse click): saved as `dragAndDrop: false`. Dragging a file over the built-in SSH tab showed no overlay. The drop typed the local path (Tabby's own drop), nothing was uploaded and the plugin logged nothing. A paste in the same tab still uploaded.
+- **Toggle back on**: the same open tab showed *Drop to upload to 127.0.0.1* during the drag and uploaded the drop.
+- **Restart**: with `~/uploads` and the toggle off saved, Tabby was restarted. The page showed both values. The settings were then put back to their defaults.
 
 ## Workflow follow-up
 
