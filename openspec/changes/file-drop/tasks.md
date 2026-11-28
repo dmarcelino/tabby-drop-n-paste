@@ -60,6 +60,10 @@ Done:
 - **Unfocused split pane**: the overlay appeared in the right pane while the left had focus, and the path was typed in the right pane only.
 - **Cancelled drag**: a CDP `dragCancel` sends the page neither `dragleave` nor `dragend`, so the overlay stayed. **Fixed** with an idle timeout: no `dragover` for 1 s ends the drag, and a later `dragover` starts it again (design.md decision 5, test in `test/drop.test.mts`). After the fix, the overlay is gone 1.3 s after a cancel.
 - **Overlay legibility**: at 60 % opacity, the terminal text behind it competed with the label. The backdrop is now 78 % with a 3 px blur.
+- **tmux on the host** (tmux 3.3a), drop and Cmd+V paste:
+  - Built-in SSH tab: a drop (file, folder, image), a paste of two copied files and a paste of image pixels all uploaded, and the bracketed paths reached bash inside tmux. A program inside tmux that turned on bracketed paste (`cat -v`) received `ESC[200~<path> ESC[201~` intact.
+  - Local tab running `ssh -t … tmux new -A -s t`: drop and paste both uploaded through system ssh, and the overlay read *Drop to upload to tester@127.0.0.1*.
+- **tmux on the client, `ssh` inside it**: no overlay; the drop typed the local path (Tabby's normal drop), and a paste of a copied file got Tabby's normal paste. `ssh` is not a child of the tab's shell there, as the README already says.
 
 Not done yet (needs a person, or software the test host lacks):
 - Real drags from Chrome, Safari and Firefox (a browser image and a link) and from a mail app (also task 1.2).
