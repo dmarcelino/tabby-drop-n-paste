@@ -44,7 +44,7 @@ Fixed text, arguments none:
 ```
 umask 077
 command -v tar >/dev/null 2>&1 || { echo "tar not found on host" >&2; exit 127; }
-d="${PASTE_PLUS_DIR:-$HOME/.cache/tabby-paste-plus}"
+d="${DROP_N_PASTE_DIR:-$HOME/.cache/tabby-drop-n-paste}"
 mkdir -p "$d"
 p="$d/$(date +%Y%m%d-%H%M%S)-$$"
 mkdir "$p"
@@ -58,8 +58,8 @@ echo "ok $p"
 - The `tar` check runs before stdin is read, so the plugin learns of a missing `tar` before sending the payload.
 - `mkdir "$p"` (no `-p`) refuses an existing folder, so a pid/second collision fails instead of mixing pastes.
 - `-o` stops `tar` restoring the archive's owner when run as root; `chmod -R go-rwx` covers root, which ignores the umask for restored permissions. Folders end up 700 because of the umask plus the chmod.
-- Cleanup matches only names of the exact paste-folder shape (so a user folder such as `2023-05-01` is never touched when `PASTE_PLUS_DIR` points at an existing directory) and uses the paste folder's own mtime: `tar` restores file mtimes inside it, but the folder itself is created at paste time and not modified afterwards. `-mtime +1` means at least 2 whole days (`+2` would keep folders until they are 3 days old).
-- `p="$(cd "$p" && pwd)"` makes the reply absolute even when `PASTE_PLUS_DIR` is relative (to the login directory).
+- Cleanup matches only names of the exact paste-folder shape (so a user folder such as `2023-05-01` is never touched when `DROP_N_PASTE_DIR` points at an existing directory) and uses the paste folder's own mtime: `tar` restores file mtimes inside it, but the folder itself is created at paste time and not modified afterwards. `-mtime +1` means at least 2 whole days (`+2` would keep folders until they are 3 days old).
+- `p="$(cd "$p" && pwd)"` makes the reply absolute even when `DROP_N_PASTE_DIR` is relative (to the login directory).
 - The script contains no single quotes, because the plugin wraps it in them (`sh -c '<script>'`).
 - The reply is `ok <paste folder>`; the plugin appends each top-level name to build the typed paths (the host does not echo names back, so they never need parsing).
 

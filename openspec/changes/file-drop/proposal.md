@@ -6,7 +6,7 @@ Dragging a file onto a Tabby tab types its local path. When the tab is connected
 
 ## What Changes
 
-- Dropping files or folders onto a tab connected over SSH (Tabby SSH tabs and local tabs running `ssh`) uploads them to the host, into a new per-drop folder under the same upload directory that pasting uses (`~/.cache/tabby-paste-plus/<YYYYMMDD-HHMMSS-pid>/`, or `PASTE_PLUS_DIR`). The absolute remote path of each dropped item is then typed in that tab. **BREAKING** (behaviour): in such tabs, a drop no longer types local paths. There is no opt-out.
+- Dropping files or folders onto a tab connected over SSH (Tabby SSH tabs and local tabs running `ssh`) uploads them to the host, into a new per-drop folder under the same upload directory that pasting uses (`~/.cache/tabby-drop-n-paste/<YYYYMMDD-HHMMSS-pid>/`, or `DROP_N_PASTE_DIR`). The absolute remote path of each dropped item is then typed in that tab. **BREAKING** (behaviour): in such tabs, a drop no longer types local paths. There is no opt-out.
 - Dropped files that have no local path (for example an image dragged from a web browser) are uploaded under their own name.
 - Drops follow the same rules as pastes: the same limits (100 MB and 1,000 files), names, privacy, cleanup and typed-path format (bracketed paste when the app enabled it, quoted otherwise).
 - Whenever a drop cannot be uploaded (the tab is not connected over SSH, `tar` is missing on the host, a limit is exceeded, the upload fails), Tabby's normal drop happens with the same files. Failures also show an error notification, as pastes do.

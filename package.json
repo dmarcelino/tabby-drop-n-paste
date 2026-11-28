@@ -1,7 +1,7 @@
 {
-  "name": "tabby-paste-plus",
+  "name": "tabby-drop-n-paste",
   "version": "0.1.0",
-  "description": "Paste files, folders and screenshots in Tabby into remote TUIs (Claude Code, Codex...) over SSH: works in built-in SSH tabs AND in local tabs running ssh. Uploads them to the host and pastes their paths. Needs only sh and tar on the host.",
+  "description": "Drag and drop or paste files, folders and screenshots in Tabby into remote TUIs (Claude Code, Codex...) over SSH: works in built-in SSH tabs AND in local tabs running ssh. Uploads them to the host and types their paths. Needs only sh and tar on the host.",
   "keywords": [
     "tabby-plugin",
     "tabby",
@@ -11,6 +11,8 @@
     "file",
     "upload",
     "paste",
+    "drop",
+    "drag-and-drop",
     "claude",
     "codex"
   ],

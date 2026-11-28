@@ -41,9 +41,9 @@ function runRemote (input: Buffer, env: NodeJS.ProcessEnv = {}) {
 const uploadDir = () => path.join(tempDir(), 'nested', 'uploads')
 
 describe('unpacking', { skip }, () => {
-    test('unpacks into a new paste folder under PASTE_PLUS_DIR (created if missing) and prints "ok <folder>"', () => {
+    test('unpacks into a new paste folder under DROP_N_PASTE_DIR (created if missing) and prints "ok <folder>"', () => {
         const dir = uploadDir()
-        const r = runRemote(archiveOf(source({ 'a.txt': 'hello' }), ['a.txt']), { PASTE_PLUS_DIR: dir })
+        const r = runRemote(archiveOf(source({ 'a.txt': 'hello' }), ['a.txt']), { DROP_N_PASTE_DIR: dir })
         assert.equal(r.status, 0, r.stderr)
         assert.equal(r.stdout, `ok ${r.folder}\n`)
         assert.equal(path.dirname(r.folder!), dir)
@@ -56,7 +56,7 @@ describe('unpacking', { skip }, () => {
         const src = source(Object.fromEntries(names.map(n => [n, `content of ${n}`])))
         const dir = uploadDir()
         const cwd = tempDir()
-        const r = spawnSync('sh', ['-c', REMOTE_SH], { input: archiveOf(src, names), cwd, env: { ...process.env, PASTE_PLUS_DIR: dir } })
+        const r = spawnSync('sh', ['-c', REMOTE_SH], { input: archiveOf(src, names), cwd, env: { ...process.env, DROP_N_PASTE_DIR: dir } })
         assert.equal(r.status, 0, r.stderr.toString())
         const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
         // NFC: bsdtar on a macOS host stores the decomposed form of ü; Linux hosts keep the bytes as sent.
@@ -70,7 +70,7 @@ describe('unpacking', { skip }, () => {
         const bytes = Buffer.alloc(100 * 1024)
         for (let i = 0; i < bytes.length; i++) { bytes[i] = i % 256 }
         const src = source({ 'empty.txt': '', 'bin.dat': bytes, 'assets/a.svg': '<svg/>', 'assets/icons/b.png': 'png', 'assets/none': null })
-        const r = runRemote(archiveOf(src, ['empty.txt', 'bin.dat', 'assets']), { PASTE_PLUS_DIR: uploadDir() })
+        const r = runRemote(archiveOf(src, ['empty.txt', 'bin.dat', 'assets']), { DROP_N_PASTE_DIR: uploadDir() })
         assert.equal(r.status, 0, r.stderr)
         assert.equal(fs.statSync(path.join(r.folder!, 'empty.txt')).size, 0)
         assert.deepEqual(fs.readFileSync(path.join(r.folder!, 'bin.dat')), bytes)
@@ -81,17 +81,17 @@ describe('unpacking', { skip }, () => {
     test('two pastes go to two different folders', () => {
         const dir = uploadDir()
         const src = source({ 'same.txt': 'x' })
-        const one = runRemote(archiveOf(src, ['same.txt']), { PASTE_PLUS_DIR: dir })
-        const two = runRemote(archiveOf(src, ['same.txt']), { PASTE_PLUS_DIR: dir })
+        const one = runRemote(archiveOf(src, ['same.txt']), { DROP_N_PASTE_DIR: dir })
+        const two = runRemote(archiveOf(src, ['same.txt']), { DROP_N_PASTE_DIR: dir })
         assert.equal(one.status, 0, one.stderr)
         assert.equal(two.status, 0, two.stderr)
         assert.notEqual(one.folder, two.folder)
         assert.equal(fs.readdirSync(dir).length, 2)
     })
 
-    test('prints an absolute paste folder even when PASTE_PLUS_DIR is relative', () => {
+    test('prints an absolute paste folder even when DROP_N_PASTE_DIR is relative', () => {
         const cwd = tempDir()
-        const r = spawnSync('sh', ['-c', REMOTE_SH], { input: archiveOf(source({ 'r.txt': 'r' }), ['r.txt']), cwd, env: { ...process.env, PASTE_PLUS_DIR: 'rel/uploads' } })
+        const r = spawnSync('sh', ['-c', REMOTE_SH], { input: archiveOf(source({ 'r.txt': 'r' }), ['r.txt']), cwd, env: { ...process.env, DROP_N_PASTE_DIR: 'rel/uploads' } })
         assert.equal(r.status, 0, r.stderr.toString())
         const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
         assert.ok(path.isAbsolute(folder), folder)
@@ -100,19 +100,19 @@ describe('unpacking', { skip }, () => {
     })
 
     test('fails without "ok" when the archive is not a tar stream', () => {
-        const r = runRemote(Buffer.from('this is not a tar archive at all '.repeat(40)), { PASTE_PLUS_DIR: uploadDir() })
+        const r = runRemote(Buffer.from('this is not a tar archive at all '.repeat(40)), { DROP_N_PASTE_DIR: uploadDir() })
         assert.notEqual(r.status, 0)
         assert.doesNotMatch(r.stdout, /^ok /m)
         assert.ok(r.stderr.trim(), 'tar explains the failure')
     })
 
-    test('defaults to ~/.cache/tabby-paste-plus', () => {
+    test('defaults to ~/.cache/tabby-drop-n-paste', () => {
         const env: NodeJS.ProcessEnv = { ...process.env, HOME: home }
-        delete env.PASTE_PLUS_DIR
+        delete env.DROP_N_PASTE_DIR
         const r = spawnSync('sh', ['-c', REMOTE_SH], { input: archiveOf(source({ 'd.txt': 'x' }), ['d.txt']), env })
         assert.equal(r.status, 0, r.stderr.toString())
         const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
-        assert.equal(path.dirname(folder), path.join(home, '.cache', 'tabby-paste-plus'))
+        assert.equal(path.dirname(folder), path.join(home, '.cache', 'tabby-drop-n-paste'))
     })
 })
 
@@ -127,7 +127,7 @@ describe('privacy', { skip }, () => {
         fs.chmodSync(path.join(src, 'dir', 'sub'), 0o755)
         const base = tempDir()
         const dir = path.join(base, 'new', 'uploads')
-        const r = runRemote(archiveOf(src, ['tool.sh', 'open.txt', 'dir']), { PASTE_PLUS_DIR: dir })
+        const r = runRemote(archiveOf(src, ['tool.sh', 'open.txt', 'dir']), { DROP_N_PASTE_DIR: dir })
         assert.equal(r.status, 0, r.stderr)
         for (const d of [path.join(base, 'new'), dir, r.folder!, path.join(r.folder!, 'dir'), path.join(r.folder!, 'dir', 'sub')]) {
             assert.equal(modeOf(d), 0o700, d)
@@ -144,7 +144,7 @@ describe('privacy', { skip }, () => {
         fs.chmodSync(path.join(src, 'slow.bin'), 0o644)
         const archive = archiveOf(src, ['slow.bin'])
         const dir = uploadDir()
-        const child = spawn('sh', ['-c', REMOTE_SH], { env: { ...process.env, PASTE_PLUS_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] })
+        const child = spawn('sh', ['-c', REMOTE_SH], { env: { ...process.env, DROP_N_PASTE_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] })
         const exited = new Promise(resolve => child.on('close', resolve))
         let modeWhileWriting: number | undefined
         try {
@@ -182,7 +182,7 @@ describe('cleanup', { skip }, () => {
         make('2023-05-01', 4)
         make('2024-q1-report', 4)
         make('20200101-000000-13', 4, 'file')
-        const r = runRemote(archiveOf(source({ 'new.txt': 'n' }), ['new.txt']), { PASTE_PLUS_DIR: dir })
+        const r = runRemote(archiveOf(source({ 'new.txt': 'n' }), ['new.txt']), { DROP_N_PASTE_DIR: dir })
         assert.equal(r.status, 0, r.stderr)
         const left = fs.readdirSync(dir).sort()
         assert.ok(!left.includes('20200101-000000-11'), 'old paste folder removed')
@@ -208,7 +208,7 @@ describe('cleanup', { skip }, () => {
         fs.chmodSync(noExec, 0o400)
         age(old, 4)
         try {
-            const r = runRemote(archiveOf(source({ 'new.txt': 'n' }), ['new.txt']), { PASTE_PLUS_DIR: dir })
+            const r = runRemote(archiveOf(source({ 'new.txt': 'n' }), ['new.txt']), { DROP_N_PASTE_DIR: dir })
             assert.equal(r.status, 0, r.stderr)
             assert.ok(!fs.existsSync(old), 'old paste folder with read-only folders removed')
             assert.deepEqual(fs.readdirSync(dir), [path.basename(r.folder!)])
@@ -222,10 +222,10 @@ describe('cleanup', { skip }, () => {
         const src = source({ 'ancient.txt': 'old', 'olddir/inner.txt': 'old' })
         for (const p of ['ancient.txt', 'olddir/inner.txt', 'olddir']) { age(path.join(src, p), 365) }
         const dir = uploadDir()
-        const first = runRemote(archiveOf(src, ['ancient.txt', 'olddir']), { PASTE_PLUS_DIR: dir })
+        const first = runRemote(archiveOf(src, ['ancient.txt', 'olddir']), { DROP_N_PASTE_DIR: dir })
         assert.equal(first.status, 0, first.stderr)
         assert.ok(fs.statSync(path.join(first.folder!, 'ancient.txt')).mtimeMs < Date.now() - 300 * DAY * 1000, 'tar restores file dates')
-        const second = runRemote(archiveOf(source({ 'next.txt': 'n' }), ['next.txt']), { PASTE_PLUS_DIR: dir })
+        const second = runRemote(archiveOf(source({ 'next.txt': 'n' }), ['next.txt']), { DROP_N_PASTE_DIR: dir })
         assert.equal(second.status, 0, second.stderr)
         assert.ok(fs.existsSync(path.join(first.folder!, 'ancient.txt')))
         assert.ok(fs.existsSync(path.join(first.folder!, 'olddir', 'inner.txt')))
@@ -236,7 +236,7 @@ describe('missing tar', { skip }, () => {
     test('exits with "tar not found on host" before reading stdin, and creates nothing', async () => {
         const bin = tempDir() // a PATH with no tar (sh is started by absolute path)
         const dir = uploadDir()
-        const child = spawn('/bin/sh', ['-c', REMOTE_SH], { env: { PATH: bin, HOME: home, PASTE_PLUS_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] })
+        const child = spawn('/bin/sh', ['-c', REMOTE_SH], { env: { PATH: bin, HOME: home, DROP_N_PASTE_DIR: dir }, stdio: ['pipe', 'pipe', 'pipe'] })
         let stdout = ''
         let stderr = ''
         child.stdout.on('data', d => { stdout += d })

@@ -22,7 +22,7 @@ const { droppedItems } = plugin
 const posixOnly = process.platform === 'win32' && 'needs a POSIX sh'
 const FAKE_SSH = path.join(path.dirname(fileURLToPath(import.meta.url)), 'helpers', 'fake-ssh.cts')
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const OVERLAY = 'tabby-paste-plus-drop-overlay'
+const OVERLAY = 'tabby-drop-n-paste-drop-overlay'
 const MB = 1024 * 1024
 
 let src: string
@@ -44,7 +44,7 @@ before(() => {
     // Local tabs running `ssh` upload through a second `ssh`: here the fake one, first on PATH.
     uploads = tempDir()
     sshLog = path.join(tempDir(), 'fake-ssh.json')
-    process.env.PASTE_PLUS_DIR = uploads
+    process.env.DROP_N_PASTE_DIR = uploads
     process.env.FAKE_SSH_LOG = sshLog
     if (process.platform !== 'win32') {
         const bin = tempDir()
@@ -233,7 +233,7 @@ describe('catching the drop (3.3)', () => {
         tab.content = null
         createDecorator().hookDrop(tab)
         assert.equal(fakeDocument.count('drop'), before)
-        assert.equal((tab as PluginTab).__pastePlusDrop, undefined)
+        assert.equal((tab as PluginTab).__dropNPasteDrop, undefined)
     })
 })
 

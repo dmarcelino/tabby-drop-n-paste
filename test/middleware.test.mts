@@ -4,13 +4,13 @@ import assert from 'node:assert/strict'
 import { loadPlugin, type RecordingSubject } from './helpers/load-plugin.mts'
 import { FakeClipboard, FakeSshConnection, FakeTab, waitFor } from './helpers/fakes.mts'
 
-const { PastePlusMiddleware } = loadPlugin().plugin
+const { DropNPasteMiddleware } = loadPlugin().plugin
 const CTRL_V = Buffer.from([0x16])
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
 const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
 
 function setup ({ clipboard = new FakeClipboard({ image: PNG }), tab = new FakeTab({ ssh: hostOk() }) } = {}) {
-    const mw = new PastePlusMiddleware(tab, () => clipboard)
+    const mw = new DropNPasteMiddleware(tab, () => clipboard)
     // The stubbed SessionMiddleware records everything sent to the session.
     const output = (mw as unknown as { outputToSession: RecordingSubject }).outputToSession
     const sent = () => output.values.map(v => Buffer.from(v as Buffer).toString())

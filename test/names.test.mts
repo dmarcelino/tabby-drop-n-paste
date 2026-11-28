@@ -42,7 +42,7 @@ test('the remote command is fixed text: no name appears in it', () => {
 
 test('builtin SSH: names arrive exactly and only through the archive', { skip }, async () => {
     const dir = tempDir()
-    process.env.PASTE_PLUS_DIR = dir
+    process.env.DROP_N_PASTE_DIR = dir
     const cwd = process.cwd()
     const before = fs.readdirSync(cwd)
     const conn = new FakeSshConnection('sh')
@@ -55,7 +55,7 @@ test('builtin SSH: names arrive exactly and only through the archive', { skip },
 test('system ssh: names arrive exactly and only through the archive', { skip }, async () => {
     const dir = tempDir()
     const log = path.join(tempDir(), 'fake-ssh.json')
-    process.env.PASTE_PLUS_DIR = dir
+    process.env.DROP_N_PASTE_DIR = dir
     process.env.FAKE_SSH_LOG = log
     fs.chmodSync(FAKE_SSH, 0o755)
     const folder = await uploadViaSystemSsh({ prefix: [], dest: 'h' }, (await nastyPaste()).archive, FAKE_SSH)

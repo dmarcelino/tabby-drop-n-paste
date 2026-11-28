@@ -98,14 +98,14 @@ When two pasted items have the same name (copied from different folders), the la
 - **THEN** the paste folder contains `Notes.txt` and `notes (2).txt`, and both paths are typed
 
 ### Requirement: Upload directory
-The upload directory SHALL be `~/.cache/tabby-paste-plus` on the host unless the environment variable `PASTE_PLUS_DIR` is set for non-interactive shells on the host, in which case that directory SHALL be used. Missing directories SHALL be created.
+The upload directory SHALL be `~/.cache/tabby-drop-n-paste` on the host unless the environment variable `DROP_N_PASTE_DIR` is set for non-interactive shells on the host, in which case that directory SHALL be used. Missing directories SHALL be created.
 
 #### Scenario: Default directory
-- **WHEN** `PASTE_PLUS_DIR` is not set on the host
-- **THEN** paste folders are created under `~/.cache/tabby-paste-plus`
+- **WHEN** `DROP_N_PASTE_DIR` is not set on the host
+- **THEN** paste folders are created under `~/.cache/tabby-drop-n-paste`
 
 #### Scenario: Overridden directory
-- **WHEN** `PASTE_PLUS_DIR=/scratch/me/pastes` is set on the host
+- **WHEN** `DROP_N_PASTE_DIR=/scratch/me/pastes` is set on the host
 - **THEN** paste folders are created under `/scratch/me/pastes`
 
 ### Requirement: File names never reach the host shell

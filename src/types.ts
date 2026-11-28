@@ -95,8 +95,8 @@ export interface PluginTab {
     sendInput: (data: Buffer) => void
     destroyed$?: Subscribable<unknown>
     sessionChanged$?: Subscribable<unknown>
-    __pastePlusHooked?: boolean
-    __pastePlusOriginalPaste?: () => Promise<unknown>
-    __pastePlusDom?: boolean
-    __pastePlusDrop?: boolean
+    __dropNPasteHooked?: boolean
+    __dropNPasteOriginalPaste?: () => Promise<unknown>
+    __dropNPasteDom?: boolean
+    __dropNPasteDrop?: boolean
 }

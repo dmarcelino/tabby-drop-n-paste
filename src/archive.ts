@@ -199,7 +199,7 @@ export async function preparePaste (items: ClipItem[]): Promise<PreparedPaste> {
                 sources.push({ path: item.path, name: names[i] })
                 continue
             }
-            tmp = tmp || await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tabby-paste-plus-')) // mode 700
+            tmp = tmp || await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tabby-drop-n-paste-')) // mode 700
             let file: string
             if (item.kind === 'pixels') {
                 file = path.join(tmp, 'clipboard.png')

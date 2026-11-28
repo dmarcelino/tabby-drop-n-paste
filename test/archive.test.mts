@@ -345,7 +345,7 @@ describe('dropped content without a local path (blobs)', () => {
         fs.truncateSync(big, 100 * MB)
         const liar = { kind: 'blob' as const, name: 'liar.bin', size: 0, read: async () => new Uint8Array(1) }
         await assert.rejects(preparePaste([item(big), liar]), LimitError)
-        assert.deepEqual(fs.readdirSync(tmp).filter(n => n.startsWith('tabby-paste-plus-')), [])
+        assert.deepEqual(fs.readdirSync(tmp).filter(n => n.startsWith('tabby-drop-n-paste-')), [])
     })
 
     describe('limits, checked before the content is read', () => {

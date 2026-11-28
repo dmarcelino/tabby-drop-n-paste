@@ -23,7 +23,7 @@ const streamLength = async (archive: Archive) => { let n = 0; for await (const c
 
 describe('against a real sh', { skip }, () => {
     let dir: string
-    before(() => { dir = tempDir(); process.env.PASTE_PLUS_DIR = dir })
+    before(() => { dir = tempDir(); process.env.DROP_N_PASTE_DIR = dir })
 
     test('unpacks files and folders on the host and returns the paste folder', async () => {
         const bytes = Buffer.from('\x89PNG\r\n\x1a\n\x00\xff binary')
@@ -70,8 +70,8 @@ describe('against a real sh', { skip }, () => {
 
 describe('host responses', () => {
     test('parses the paste folder from "ok <folder>", ignoring other output', async () => {
-        const conn = new FakeSshConnection({ stdout: 'motd noise\nok /home/u/.cache/tabby-paste-plus/20260101-120000-42\n' })
-        assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-paste-plus/20260101-120000-42')
+        const conn = new FakeSshConnection({ stdout: 'motd noise\nok /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
+        assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
     })
 
     test('keeps spaces in the folder path', async () => {

@@ -3,11 +3,11 @@ import * as path from 'path'
 
 export const VERSION = '0.1.0'
 
-// Trace to the console AND to ~/.tabby-paste-plus.log (capped) so problems can be diagnosed without DevTools.
-const LOG_FILE = path.join(os.homedir(), '.tabby-paste-plus.log')
+// Trace to the console AND to ~/.tabby-drop-n-paste.log (capped) so problems can be diagnosed without DevTools.
+const LOG_FILE = path.join(os.homedir(), '.tabby-drop-n-paste.log')
 
 export const log = (...a: unknown[]): void => {
-    console.log('[tabby-paste-plus]', ...a)
+    console.log('[tabby-drop-n-paste]', ...a)
     try {
         const fsx = require('fs') as typeof import('fs')
         try { if (fsx.statSync(LOG_FILE).size > 200 * 1024) { fsx.renameSync(LOG_FILE, LOG_FILE + '.old') } } catch { /* no file yet */ }

@@ -1,4 +1,4 @@
-# tabby-paste-plus
+# tabby-drop-n-paste
 
 Paste or drag and drop **files, folders and screenshots** into remote TUIs (Claude Code, Codex, …) running over SSH in Tabby.
 
@@ -10,7 +10,7 @@ In an SSH tab, paste with any of `Ctrl+V`, `Cmd+V`, `Ctrl+Shift+V`, `Shift+Inser
 | **files or folders** copied in the file manager, of any type | uploaded **unchanged** with their original names; folders with everything inside; several items at once (Windows lists them via the built-in PowerShell) |
 | text | normal paste |
 
-everything is packed into one tar stream, sent over the tab's **existing SSH connection** (built-in SSH tabs: new exec channel, no extra login) and unpacked into a new folder per paste, `~/.cache/tabby-paste-plus/<YYYYMMDD-HHMMSS-pid>/`, on the host. The absolute path of each pasted item is then typed at the cursor, followed by a space.
+everything is packed into one tar stream, sent over the tab's **existing SSH connection** (built-in SSH tabs: new exec channel, no extra login) and unpacked into a new folder per paste, `~/.cache/tabby-drop-n-paste/<YYYYMMDD-HHMMSS-pid>/`, on the host. The absolute path of each pasted item is then typed at the cursor, followed by a space.
 
 **Nothing to install on the host**: it only needs POSIX `sh` and `tar` (plus `mkdir`, `date`, `chmod`, `find`). If `tar` is missing, the paste stops with *tar not found on host* before anything is sent, and the normal paste happens instead. No X11/Wayland needed.
 
@@ -25,7 +25,7 @@ Client side: Linux (X11/Wayland), macOS, Windows — local tabs and text pastes 
 
 ## Drag and drop
 
-Dropping files or folders onto an SSH tab (a built-in SSH tab, or a local tab running `ssh`, see below) uploads them the same way as a paste: one upload per drop, into a new folder `~/.cache/tabby-paste-plus/<YYYYMMDD-HHMMSS-pid>/` on the host, with the same names, limits, privacy and cleanup. The remote path of each dropped item is then typed in the tab you dropped on, even when it is not the focused pane of a split tab.
+Dropping files or folders onto an SSH tab (a built-in SSH tab, or a local tab running `ssh`, see below) uploads them the same way as a paste: one upload per drop, into a new folder `~/.cache/tabby-drop-n-paste/<YYYYMMDD-HHMMSS-pid>/` on the host, with the same names, limits, privacy and cleanup. The remote path of each dropped item is then typed in the tab you dropped on, even when it is not the focused pane of a split tab.
 
 - **Overlay**: while you drag files over a tab that can upload them, the tab shows *Drop to upload to &lt;host&gt;* (the profile's host for built-in SSH tabs, the `ssh` destination for local tabs). If the tab is still uploading an earlier paste or drop, it shows *Upload in progress* instead. Tabs that cannot upload show nothing.
 - **Files without a local path**, such as an image dragged from a web browser, are uploaded under the name they come with. If they have no name, they become `dropped` plus an extension for common image types (`dropped.png`).
@@ -35,11 +35,13 @@ Dropping files or folders onto an SSH tab (a built-in SSH tab, or a local tab ru
 
 ## Install
 
-Manual (from source): build first with `npm install && npm run build`, then either run `npm pack` and, in Tabby's plugin dir, `npm install --no-save /path/to/tabby-paste-plus-<version>.tgz`, or copy `package.json` and `dist/` to `node_modules/tabby-paste-plus` inside Tabby's plugin dir — Windows `%APPDATA%\tabby\plugins`, macOS `~/Library/Application Support/tabby/plugins`, Linux `~/.config/tabby/plugins` — then quit and restart Tabby. Works in Tabby's built-in **SSH tabs** and in **local tabs where you run `ssh`** (see below).
+Manual (from source): build first with `npm install && npm run build`, then either run `npm pack` and, in Tabby's plugin dir, `npm install --no-save /path/to/tabby-drop-n-paste-<version>.tgz`, or copy `package.json` and `dist/` to `node_modules/tabby-drop-n-paste` inside Tabby's plugin dir — Windows `%APPDATA%\tabby\plugins`, macOS `~/Library/Application Support/tabby/plugins`, Linux `~/.config/tabby/plugins` — then quit and restart Tabby. Works in Tabby's built-in **SSH tabs** and in **local tabs where you run `ssh`** (see below).
+
+Upgrading from `tabby-paste-plus` (the earlier name): first delete `node_modules/tabby-paste-plus` from Tabby's plugin dir, or both plugins load and every paste is handled twice. You can also delete its old log files, `~/.tabby-paste-plus.log` and `~/.tabby-paste-plus.log.old`.
 
 Plugin manager (once published to npm):
 
-Tabby → Settings → Plugins → search `paste-plus` → Install → restart Tabby.
+Tabby → Settings → Plugins → search `drop-n-paste` → Install → restart Tabby.
 
 ## Local tabs running `ssh`
 
@@ -55,7 +57,7 @@ These are constants in the source; rebuild (`npm run build`) after changing them
 
 - Path prefix: `PATH_PREFIX` in `src/paste.ts` (default `''`). `'@'` only works as a file mention in Claude Code.
 - Limits per paste: `MAX_PASTE_BYTES` (default 100 MB) and `MAX_PASTE_FILES` (default 1,000) in `src/archive.ts`.
-- Upload directory on the host: `PASTE_PLUS_DIR` (must be visible to non-interactive `sh`; default `~/.cache/tabby-paste-plus`). Paste folders older than 2 days are removed on the next paste (`-mtime +1`, i.e. at least 2 whole days, in `REMOTE_SH`, `src/upload.ts`).
+- Upload directory on the host: `DROP_N_PASTE_DIR` (must be visible to non-interactive `sh`; default `~/.cache/tabby-drop-n-paste`). Paste folders older than 2 days are removed on the next paste (`-mtime +1`, i.e. at least 2 whole days, in `REMOTE_SH`, `src/upload.ts`). Before the rename to tabby-drop-n-paste these were `PASTE_PLUS_DIR` and `~/.cache/tabby-paste-plus`; the old variable is no longer read, and an old `~/.cache/tabby-paste-plus` folder on a host can be deleted.
 
 ## Development
 
@@ -86,10 +88,10 @@ require('electron').clipboard.availableFormats()
 then check what the plugin itself would upload for the current clipboard (empty array = it would paste normally):
 
 ```js
-require('electron').clipboard && require(require('path').join(require('os').homedir(), '.config/tabby/plugins/node_modules/tabby-paste-plus')).collectItems(require('electron').clipboard).map(i => i.kind === 'path' ? i.path : 'clipboard.png')
+require('electron').clipboard && require(require('path').join(require('os').homedir(), '.config/tabby/plugins/node_modules/tabby-drop-n-paste')).collectItems(require('electron').clipboard).map(i => i.kind === 'path' ? i.path : 'clipboard.png')
 ```
 
-(on Windows use `%APPDATA%\\tabby\\plugins\\node_modules\\tabby-paste-plus`, on macOS `~/Library/Application Support/tabby/plugins/node_modules/tabby-paste-plus`), and open an issue with the output and your OS. Expected: `text/uri-list` (Linux), `NSFilenamesPboardType`/`public.file-url` (macOS), `FileNameW` (Windows).
+(on Windows use `%APPDATA%\\tabby\\plugins\\node_modules\\tabby-drop-n-paste`, on macOS `~/Library/Application Support/tabby/plugins/node_modules/tabby-drop-n-paste`), and open an issue with the output and your OS. Expected: `text/uri-list` (Linux), `NSFilenamesPboardType`/`public.file-url` (macOS), `FileNameW` (Windows).
 
 ## Verification status
 

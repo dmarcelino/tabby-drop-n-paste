@@ -27,7 +27,7 @@ const archiveOf = async (spec: Record<string, string | Buffer>) => {
 before(() => {
     dir = tempDir()
     logFile = path.join(tempDir(), 'fake-ssh.json')
-    process.env.PASTE_PLUS_DIR = dir
+    process.env.DROP_N_PASTE_DIR = dir
     process.env.FAKE_SSH_LOG = logFile
     fs.chmodSync(FAKE_SSH, 0o755)
 })

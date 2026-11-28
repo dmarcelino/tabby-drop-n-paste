@@ -8,7 +8,7 @@ import { FakeTab, asTab, tempDir } from './helpers/fakes.mts'
 import type { Archive, ClipItem, PluginTab, Transport } from '../src/types.ts'
 
 const { pasteItems } = loadPlugin().plugin
-const FOLDER = '/home/u/.cache/tabby-paste-plus/20260101-120000-42'
+const FOLDER = '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42'
 let src: string
 const item = (name: string, content = 'x'): ClipItem => { const p = path.join(src, name); fs.writeFileSync(p, content); return { kind: 'path', path: p } }
 const pixels: ClipItem = { kind: 'pixels', png: () => Buffer.from('\x89PNG') }

@@ -10,7 +10,7 @@ import { FakeClipboard, FakeDocument, FakeSshConnection, FakeTab, dragData, fake
 const { plugin, electron, createDecorator } = loadPlugin()
 const fakeDocument = new FakeDocument()
 ;(globalThis as { document?: unknown }).document = fakeDocument // drops are hooked only where there is a document
-const { PastePlusMiddleware } = plugin
+const { DropNPasteMiddleware } = plugin
 const skip = process.platform === 'win32' && 'needs a POSIX sh'
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2])
 let uploads: string
@@ -18,7 +18,7 @@ let src: string
 
 before(() => {
     uploads = tempDir()
-    process.env.PASTE_PLUS_DIR = uploads
+    process.env.DROP_N_PASTE_DIR = uploads
     src = tempDir()
     fs.mkdirSync(path.join(src, 'project', 'lib'), { recursive: true })
     fs.writeFileSync(path.join(src, 'project', 'README.md'), '# project')
@@ -59,7 +59,7 @@ test('tab.paste() with a screenshot in a TUI: <folder>/clipboard.png as a bracke
 test('Ctrl+V: keystrokes typed during the upload arrive after the paths, in order', { skip }, async () => {
     const clipboard = FakeClipboard.withFiles([path.join(src, 'spec sheet.pdf')])
     const tab = new FakeTab({ ssh: new FakeSshConnection('sh') })
-    const mw = new PastePlusMiddleware(tab, () => clipboard)
+    const mw = new DropNPasteMiddleware(tab, () => clipboard)
     const output = (mw as unknown as { outputToSession: RecordingSubject }).outputToSession
     const sent = () => output.values.map(v => Buffer.from(v as Buffer).toString())
     mw.feedFromTerminal(Buffer.from([0x16]))

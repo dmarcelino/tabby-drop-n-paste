@@ -105,7 +105,7 @@ Alternative: reusing Tabby's `DropZoneDirective` hint. It is a directive on othe
 
 ### 6. Where the code lives
 
-A new `src/drop.ts` holds the per-tab drag state, the claim and hand-back logic, the conversion from `File` to item, and the overlay. `PastePlusDecorator.attach` calls a `hookDrop(tab)` method next to `hookPaste` and `hookDomPaste`. The upload step reuses `takeOver`'s flow: it is generalised to take an `onFallback` callback, `original()` for pastes and the hand-back for drops, so `busyTabs` and the error handling stay in one place.
+A new `src/drop.ts` holds the per-tab drag state, the claim and hand-back logic, the conversion from `File` to item, and the overlay. `DropNPasteDecorator.attach` calls a `hookDrop(tab)` method next to `hookPaste` and `hookDomPaste`. The upload step reuses `takeOver`'s flow: it is generalised to take an `onFallback` callback, `original()` for pastes and the hand-back for drops, so `busyTabs` and the error handling stay in one place.
 
 ## Risks / Trade-offs
 

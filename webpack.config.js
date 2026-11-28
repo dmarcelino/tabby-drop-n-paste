@@ -56,7 +56,7 @@ class ThirdPartyLicensesPlugin {
                         '',
                     ].join('\n')
                 }).sort()
-                const text = 'tabby-paste-plus bundles the following third-party packages into dist/index.js.\n\n' + sections.join('\n')
+                const text = 'tabby-drop-n-paste bundles the following third-party packages into dist/index.js.\n\n' + sections.join('\n')
                 compilation.emitAsset('THIRD-PARTY-LICENSES.txt', new sources.RawSource(text))
             })
         })
@@ -77,7 +77,7 @@ module.exports = {
         filename: 'index.js',
         library: { type: 'umd' },
         globalObject: 'this',
-        devtoolModuleFilenameTemplate: 'webpack-tabby-paste-plus:///[resource-path]',
+        devtoolModuleFilenameTemplate: 'webpack-tabby-drop-n-paste:///[resource-path]',
     },
     resolve: {
         extensions: ['.ts', '.js'],

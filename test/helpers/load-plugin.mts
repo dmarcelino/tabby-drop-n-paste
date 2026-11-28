@@ -7,11 +7,11 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type * as PluginApi from '../../src/index.ts'
-import type { PastePlusDecorator } from '../../src/terminalDecorator.ts'
+import type { DropNPasteDecorator } from '../../src/terminalDecorator.ts'
 
 export type Plugin = typeof PluginApi
 
-interface NgProvider { provide: unknown, multi: boolean, useFactory: () => PastePlusDecorator }
+interface NgProvider { provide: unknown, multi: boolean, useFactory: () => DropNPasteDecorator }
 export interface StubTerminalDecorator { subscriptions: unknown[] }
 export interface StubTabbyTerminal { TerminalDecorator: new () => StubTerminalDecorator, SessionMiddleware: new () => unknown }
 export interface RecordingSubject { values: unknown[] }
@@ -37,8 +37,8 @@ export interface Loaded {
     logFile: string
     /** Host modules the bundle has asked for so far, in order. */
     requested: string[]
-    /** The (unexported) PastePlusDecorator, built the way Angular would. */
-    createDecorator: () => PastePlusDecorator
+    /** The (unexported) DropNPasteDecorator, built the way Angular would. */
+    createDecorator: () => DropNPasteDecorator
 }
 
 let loaded: Loaded | undefined
@@ -63,9 +63,9 @@ export function loadPlugin (): Loaded {
 
     // The plugin traces every step to the console; keep test output readable unless asked.
     // Everything still goes to the (temporary) log file.
-    if (!process.env.PASTE_PLUS_TEST_VERBOSE) {
+    if (!process.env.DROP_N_PASTE_TEST_VERBOSE) {
         const consoleLog = console.log
-        console.log = (...args: unknown[]) => { if (args[0] !== '[tabby-paste-plus]') { consoleLog(...args) } }
+        console.log = (...args: unknown[]) => { if (args[0] !== '[tabby-drop-n-paste]') { consoleLog(...args) } }
     }
 
     const require = createRequire(import.meta.url)
@@ -82,7 +82,7 @@ export function loadPlugin (): Loaded {
         ngConfig,
         home,
         root,
-        logFile: path.join(home, '.tabby-paste-plus.log'),
+        logFile: path.join(home, '.tabby-drop-n-paste.log'),
         requested,
         createDecorator: () => ngConfig.providers[0].useFactory(),
     }

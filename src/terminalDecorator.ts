@@ -4,7 +4,7 @@ import { TerminalDecorator } from 'tabby-terminal'
 import { collectItems, describeNothingToPaste, getClipboard } from './clipboard'
 import { hookDrop } from './drop'
 import { log, VERSION } from './log'
-import { PastePlusMiddleware } from './middleware'
+import { DropNPasteMiddleware } from './middleware'
 import { busyTabs, handledRecently, markHandled, notifyTab, pasteItems } from './paste'
 import { resolveTransport } from './transport'
 import type { ClipItem, PluginTab, Transport } from './types'
@@ -13,10 +13,10 @@ type TabbyTab = BaseTerminalTabComponent<any>
 
 let announced = false
 
-export class PastePlusDecorator extends TerminalDecorator {
+export class DropNPasteDecorator extends TerminalDecorator {
     attachToSession (tab: PluginTab): void {
         if (!tab.session || !tab.session.middleware) { return }
-        tab.session.middleware.unshift(new PastePlusMiddleware(tab))
+        tab.session.middleware.unshift(new DropNPasteMiddleware(tab))
     }
 
     // Shared by tab.paste(), the DOM paste event and drops: take over when there is something to upload
@@ -37,10 +37,10 @@ export class PastePlusDecorator extends TerminalDecorator {
 
     // Cmd+V, Ctrl+Shift+V, Shift+Insert, right-click and middle-click paste all call tab.paste().
     hookPaste (tab: PluginTab): void {
-        if (tab.__pastePlusHooked || typeof tab.paste !== 'function') { return }
-        tab.__pastePlusHooked = true
+        if (tab.__dropNPasteHooked || typeof tab.paste !== 'function') { return }
+        tab.__dropNPasteHooked = true
         const original = tab.paste.bind(tab)
-        tab.__pastePlusOriginalPaste = original
+        tab.__dropNPasteOriginalPaste = original
         tab.paste = () => {
             log('tab.paste() called, sshSession=' + !!tab.sshSession + ' busy=' + busyTabs.has(tab))
             if (busyTabs.has(tab)) { return Promise.resolve() }
@@ -57,8 +57,8 @@ export class PastePlusDecorator extends TerminalDecorator {
 
     // macOS can deliver Cmd+V as a native "Paste" (DOM paste event on xterm's textarea) without going through tab.paste().
     hookDomPaste (tab: PluginTab): void {
-        if (tab.__pastePlusDom || typeof document === 'undefined') { return }
-        tab.__pastePlusDom = true
+        if (tab.__dropNPasteDom || typeof document === 'undefined') { return }
+        tab.__dropNPasteDom = true
         const handler = (ev: Event) => {
             try {
                 const ta = tab.frontend && tab.frontend.xterm && tab.frontend.xterm.textarea
@@ -72,7 +72,7 @@ export class PastePlusDecorator extends TerminalDecorator {
                 }
                 ev.preventDefault(); ev.stopImmediatePropagation()
                 log('DOM paste: taking over, ' + items.length + ' item(s)')
-                this.takeOver(tab, items, tab.__pastePlusOriginalPaste || (() => {}))
+                this.takeOver(tab, items, tab.__dropNPasteOriginalPaste || (() => {}))
             } catch (e) { log('DOM paste handler error: ' + ((e as Error) && (e as Error).stack || e)) }
         }
         document.addEventListener('paste', handler, true)
@@ -91,7 +91,7 @@ export class PastePlusDecorator extends TerminalDecorator {
         this.hookPaste(tab)
         this.hookDomPaste(tab)
         this.hookDrop(tab)
-        if (!announced) { announced = true; setTimeout(() => notifyTab(tab, 'info', `tabby-paste-plus ${VERSION} is active (SSH tabs, and local tabs running ssh): paste a screenshot, or copied files and folders`), 1500) }
+        if (!announced) { announced = true; setTimeout(() => notifyTab(tab, 'info', `tabby-drop-n-paste ${VERSION} is active (SSH tabs, and local tabs running ssh): drop or paste files, folders and screenshots`), 1500) }
         setTimeout(() => {
             this.attachToSession(tab)
             if (tab.sessionChanged$) { this.subscribeUntilDetached(terminal, tab.sessionChanged$.subscribe(() => this.attachToSession(tab)) as Subscription) }

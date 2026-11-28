@@ -1,4 +1,4 @@
-// tabby-paste-plus: paste files, folders and screenshots into remote TUIs (claude/codex/...) over SSH.
+// tabby-drop-n-paste: drop or paste files, folders and screenshots into remote TUIs (claude/codex/...) over SSH.
 //
 // When you paste in an SSH tab (Ctrl+V, Cmd+V, Ctrl+Shift+V, Shift+Insert, right/middle click)
 // and the clipboard holds
@@ -15,9 +15,9 @@ import { clipboardFilePaths, collectItems } from './clipboard'
 import { installDiagnostics } from './diagnostics'
 import { droppedItems } from './drop'
 import { findLocalSsh, parseSshCommand, tokenizeCommandLine } from './localSsh'
-import { PastePlusMiddleware } from './middleware'
+import { DropNPasteMiddleware } from './middleware'
 import { pasteItems } from './paste'
-import { PastePlusDecorator } from './terminalDecorator'
+import { DropNPasteDecorator } from './terminalDecorator'
 import { resolveTransport } from './transport'
 import { REMOTE_SH, uploadViaSystemSsh } from './upload'
 
@@ -25,10 +25,10 @@ installDiagnostics()
 
 @NgModule({
     providers: [
-        { provide: TerminalDecorator, useFactory: () => new PastePlusDecorator(), multi: true },
+        { provide: TerminalDecorator, useFactory: () => new DropNPasteDecorator(), multi: true },
     ],
 })
-export default class PastePlusModule {}
+export default class DropNPasteModule {}
 
-export { PastePlusMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, parseSshCommand, tokenizeCommandLine, findLocalSsh, resolveTransport, uploadViaSystemSsh }
+export { DropNPasteMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, parseSshCommand, tokenizeCommandLine, findLocalSsh, resolveTransport, uploadViaSystemSsh }
 export type * from './types'

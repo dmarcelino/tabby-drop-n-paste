@@ -7,7 +7,7 @@ const CHUNK = 32 * 1024
 
 // Runs on the host as `sh -c '<script>'`, with no arguments: file names only travel inside the
 // archive, never through a shell. Checks for tar before reading stdin, unpacks stdin into a new
-// paste folder $PASTE_PLUS_DIR/YYYYMMDD-HHMMSS-<pid> (default ~/.cache/tabby-paste-plus), removes
+// paste folder $DROP_N_PASTE_DIR/YYYYMMDD-HHMMSS-<pid> (default ~/.cache/tabby-drop-n-paste), removes
 // paste folders older than 2 days (-mtime +1: at least 2 whole days; only names of exactly that
 // shape) and prints "ok <absolute path of the paste folder>". tar restores archived folder modes, so
 // a folder copied from a read-only place (0500, 0400) would stop rm -rf: an old paste folder first
@@ -18,7 +18,7 @@ const CHUNK = 32 * 1024
 export const REMOTE_SH = [
     'umask 077',
     '{ command -v tar >/dev/null 2>&1 || { echo "tar not found on host" >&2; exit 127; }; }',
-    'd="${PASTE_PLUS_DIR:-$HOME/.cache/tabby-paste-plus}"',
+    'd="${DROP_N_PASTE_DIR:-$HOME/.cache/tabby-drop-n-paste}"',
     'mkdir -p "$d"',
     'p="$d/$(date +%Y%m%d-%H%M%S)-$$"',
     'mkdir "$p"',

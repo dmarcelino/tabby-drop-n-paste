@@ -6,7 +6,7 @@ import { resolveTransport } from './transport'
 import type { ClipboardLike, PluginTab } from './types'
 
 // Ctrl+V sends 0x16 into the session on Windows/Linux (and Ctrl+V on macOS).
-export class PastePlusMiddleware extends SessionMiddleware {
+export class DropNPasteMiddleware extends SessionMiddleware {
     tab: PluginTab
     getClipboard: () => ClipboardLike | null
     busy: boolean

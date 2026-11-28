@@ -7,7 +7,7 @@ import path from 'node:path'
 import { FakeClipboard, FakeSshConnection, FakeTab, tempDir, tick, waitFor, type FakeTabOptions } from './helpers/fakes.mts'
 
 const { plugin, electron, createDecorator } = loadPlugin()
-const { PastePlusMiddleware } = plugin
+const { DropNPasteMiddleware } = plugin
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
 const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
 type TabbyTab = Parameters<ReturnType<typeof createDecorator>['attach']>[0]
@@ -23,8 +23,8 @@ test('attach: announces the plugin once, 1.5 s after the first tab', (t) => {
     assert.deepEqual(tab.notesOf('info'), [])
     t.mock.timers.tick(1)
     assert.equal(tab.notesOf('info').length, 1)
-    assert.match(tab.notesOf('info')[0], /^tabby-paste-plus 0\.1\.0 is active/)
-    assert.match(tab.notesOf('info')[0], /copied files and folders/)
+    assert.match(tab.notesOf('info')[0], /^tabby-drop-n-paste 0\.1\.0 is active/)
+    assert.match(tab.notesOf('info')[0], /drop or paste files, folders and screenshots/)
 
     const second = new FakeTab()
     attach(second, decorator)
@@ -45,7 +45,7 @@ test('attach: hooks paste, adds the middleware on the next tick, re-adds it on s
     assert.equal(tab.session!.middleware.length, 0, 'middleware is added on the next tick')
     await nextTimer()
     assert.equal(tab.session!.middleware.length, 1)
-    assert.ok(tab.session!.middleware[0] instanceof PastePlusMiddleware)
+    assert.ok(tab.session!.middleware[0] instanceof DropNPasteMiddleware)
     assert.equal((decorator as unknown as StubTerminalDecorator).subscriptions.length, 1)
 
     tab.session = { middleware: [] }
@@ -158,7 +158,7 @@ describe('tab.paste()', () => {
     })
 
     test('copied files that no longer exist: normal paste', async () => {
-        electron.clipboard = FakeClipboard.withFiles(['/nonexistent-tabby-paste-plus/notes.txt'], { text: 'notes.txt' })
+        electron.clipboard = FakeClipboard.withFiles(['/nonexistent-tabby-drop-n-paste/notes.txt'], { text: 'notes.txt' })
         const conn = hostOk()
         const tab = hooked({ ssh: conn })
         await tab.paste()

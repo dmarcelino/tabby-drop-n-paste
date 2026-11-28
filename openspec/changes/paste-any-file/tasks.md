@@ -9,7 +9,7 @@
 ## 2. Host script
 
 - [x] 2.1 Replace `REMOTE_SH` in `src/upload.ts` with the tar-based script from design.md (tar check, per-paste folder `YYYYMMDD-HHMMSS-$$`, `tar -xof -`, `chmod -R go-rwx`, paste-folder cleanup, `ok <folder>`); verify by rewriting `test/remote-sh.test.mts` to feed real tar streams to the local `sh`: names with spaces/dots/no extension/leading dot and shell syntax arrive exactly, empty files survive, folders nest, two runs make two folders
-- [x] 2.2 Verify privacy in `test/remote-sh.test.mts`: paste folder and subfolders 700, no group/other bits on any file (including a file archived as 0755), file not readable by others while still being written, `PASTE_PLUS_DIR` honoured, default `~/.cache/tabby-paste-plus`
+- [x] 2.2 Verify privacy in `test/remote-sh.test.mts`: paste folder and subfolders 700, no group/other bits on any file (including a file archived as 0755), file not readable by others while still being written, `DROP_N_PASTE_DIR` honoured, default `~/.cache/tabby-drop-n-paste`
 - [x] 2.3 Verify cleanup in `test/remote-sh.test.mts`: a paste folder dated 4 days back is removed, one dated 1 day back stays, a just-pasted file with a year-old mtime stays, non-paste entries in the upload directory stay
 - [x] 2.4 Verify missing `tar` in `test/remote-sh.test.mts`: with a `PATH` that has `sh` but no `tar`, the script exits non-zero with `tar not found on host` on stderr before reading stdin and creates nothing
 
@@ -31,7 +31,7 @@
 ## 5. Integration
 
 - [x] 5.1 End-to-end through `tab.paste()` and Ctrl+V with the real local `sh` as host: a copied folder plus a PDF lands in one paste folder and both paths are typed; a screenshot becomes `<folder>/clipboard.png` and is sent as a bracketed paste; keystrokes typed during the upload arrive after the paths
-- [x] 5.2 `npm run typecheck`, `npm test` (3 consecutive runs) and `npm run test:coverage` pass; README updated (feature description, host needs `tar`, layout `~/.cache/tabby-paste-plus/<YYYYMMDD-HHMMSS-pid>/`, limits, privacy, cleanup) and `openspec validate paste-any-file --strict` passes
+- [x] 5.2 `npm run typecheck`, `npm test` (3 consecutive runs) and `npm run test:coverage` pass; README updated (feature description, host needs `tar`, layout `~/.cache/tabby-drop-n-paste/<YYYYMMDD-HHMMSS-pid>/`, limits, privacy, cleanup) and `openspec validate paste-any-file --strict` passes
 - [ ] 5.3 Manual check on a real Linux host over SSH from Tabby (built-in SSH tab and a local tab running `ssh`): paste a screenshot into Claude Code (shows `[Image #1]`), a PDF, and a folder; also paste an image file with a space in its name into Claude Code and Codex, raw and backslash-escaped (`my\ shot.png`), to decide whether bracketed mode can escape paths instead of renaming (design.md, decision 2); note the results in the change before archiving
 
 ## Workflow follow-up

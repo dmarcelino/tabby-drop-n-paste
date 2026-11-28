@@ -30,8 +30,8 @@ When files or folders are dropped onto a terminal tab connected to an SSH host (
 After a successful upload, the system SHALL type the absolute remote path of each dropped item, in drop order, followed by a space, into the tab the files were dropped on. Each path SHALL be sent as its own bracketed paste when the program in the tab enabled bracketed paste, and as text quoted for a POSIX shell when needed otherwise.
 
 #### Scenario: Program with bracketed paste
-- **WHEN** a file `shot.png` is dropped onto a tab running a program that enabled bracketed paste, and the upload finishes in folder `/home/u/.cache/tabby-paste-plus/20261128-101500-42`
-- **THEN** the tab receives `ESC[200~/home/u/.cache/tabby-paste-plus/20261128-101500-42/shot.png ESC[201~`
+- **WHEN** a file `shot.png` is dropped onto a tab running a program that enabled bracketed paste, and the upload finishes in folder `/home/u/.cache/tabby-drop-n-paste/20261128-101500-42`
+- **THEN** the tab receives `ESC[200~/home/u/.cache/tabby-drop-n-paste/20261128-101500-42/shot.png ESC[201~`
 
 #### Scenario: Shell prompt without bracketed paste
 - **WHEN** a file `my notes.txt` is dropped onto a tab where bracketed paste is off

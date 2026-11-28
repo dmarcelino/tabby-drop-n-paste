@@ -101,10 +101,10 @@ interface DragLookup { promise: Promise<Transport | null>, done: boolean, result
  * Returns false (and hooks nothing) when there is no document or no host element.
  */
 export function hookDrop (tab: PluginTab, upload: DropUpload): boolean {
-    if (tab.__pastePlusDrop) { return true }
+    if (tab.__dropNPasteDrop) { return true }
     const host = tab.content?.nativeElement
     if (typeof document === 'undefined' || !host || typeof host.contains !== 'function') { return false }
-    tab.__pastePlusDrop = true
+    tab.__dropNPasteDrop = true
 
     let depth = 0 // dragenter minus dragleave inside the host: child elements fire their own pairs
     let lookup: DragLookup | null = null
@@ -117,7 +117,7 @@ export function hookDrop (tab: PluginTab, upload: DropUpload): boolean {
     const showOverlay = (text: string) => {
         if (!overlay) {
             overlay = document.createElement('div')
-            overlay.className = 'tabby-paste-plus-drop-overlay'
+            overlay.className = 'tabby-drop-n-paste-drop-overlay'
             Object.assign(overlay.style, OVERLAY_STYLE)
             host.appendChild(overlay)
         }
