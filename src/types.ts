@@ -20,10 +20,15 @@ export interface ClipboardLike {
     availableFormats: () => string[]
 }
 
-/** Something on the clipboard to paste: a copied file or folder, or image pixels (sent as clipboard.png). */
+/**
+ * Something to paste: a copied file or folder, image pixels (sent as clipboard.png), or content
+ * without a local path (a dropped browser image): `size` is checked against the limits before
+ * `read()` loads it, `type` is its media type (names it when `name` is empty).
+ */
 export type ClipItem =
     | { kind: 'path', path: string }
     | { kind: 'pixels', png: () => Buffer }
+    | { kind: 'blob', name: string, type?: string, size: number, read: () => Promise<Uint8Array> }
 
 /** One paste, packed as a tar stream. `open()` starts packing; `bytes` estimates its size (for timeouts). */
 export interface Archive {
@@ -83,10 +88,15 @@ export interface PluginTab {
         xterm?: { textarea?: unknown }
     } | null
     paste?: () => Promise<unknown>
+    /** The element Tabby attaches the terminal to (and listens for drops on). */
+    content?: { nativeElement?: HTMLElement } | null
+    /** The tab's profile; for SSH tabs `options.host` names the host. */
+    profile?: { options?: { host?: string } } | null
     sendInput: (data: Buffer) => void
     destroyed$?: Subscribable<unknown>
     sessionChanged$?: Subscribable<unknown>
     __pastePlusHooked?: boolean
     __pastePlusOriginalPaste?: () => Promise<unknown>
     __pastePlusDom?: boolean
+    __pastePlusDrop?: boolean
 }

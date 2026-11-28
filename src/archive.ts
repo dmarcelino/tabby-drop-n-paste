@@ -54,21 +54,27 @@ export interface PastePlan {
 // node-tar keys entries by their absolute path with forward slashes on Windows.
 const tarAbsolute = (p: string): string => process.platform === 'win32' ? path.resolve(p).replace(/\\/g, '/') : path.resolve(p)
 
+/** Throws a LimitError when a paste has more than MAX_PASTE_FILES files or MAX_PASTE_BYTES bytes. */
+export function checkLimits (files: number, bytes: number): void {
+    if (files > MAX_PASTE_FILES) { throw new LimitError(`more than ${MAX_PASTE_FILES.toLocaleString('en-US')} files (the limit for one paste)`) }
+    if (bytes > MAX_PASTE_BYTES) { throw new LimitError(`more than ${MAX_PASTE_BYTES >> 20} MB (the limit for one paste)`) }
+}
+
 /**
  * Walks the selection before anything is sent. Copied top-level symlinks are resolved; inside
  * folders symlinks stay links and sockets, devices and FIFOs are skipped. Throws a LimitError as
- * soon as the paste has more than MAX_PASTE_FILES files or MAX_PASTE_BYTES bytes.
+ * soon as the paste has more than MAX_PASTE_FILES files or MAX_PASTE_BYTES bytes, counting from
+ * `reserved` (files not on disk yet, such as dropped content still to be read).
  */
-export async function planPaste (sources: { path: string, name: string }[]): Promise<PastePlan> {
-    const plan: PastePlan = { entries: [], files: 0, bytes: 0 }
+export async function planPaste (sources: { path: string, name: string }[], reserved = { files: 0, bytes: 0 }): Promise<PastePlan> {
+    const plan: PastePlan = { entries: [], files: reserved.files, bytes: reserved.bytes }
     const visit = async (absolute: string, archivePath: string): Promise<void> => {
         const st = await fs.promises.lstat(absolute)
         if (st.isFile()) {
             await fs.promises.access(absolute, fs.constants.R_OK) // unreadable: fail now, before anything is sent
             plan.files++
             plan.bytes += st.size
-            if (plan.files > MAX_PASTE_FILES) { throw new LimitError(`more than ${MAX_PASTE_FILES.toLocaleString('en-US')} files (the limit for one paste)`) }
-            if (plan.bytes > MAX_PASTE_BYTES) { throw new LimitError(`more than ${MAX_PASTE_BYTES >> 20} MB (the limit for one paste)`) }
+            checkLimits(plan.files, plan.bytes)
             plan.entries.push({ absolute, archivePath })
         } else if (st.isSymbolicLink()) {
             plan.entries.push({ absolute, archivePath })
@@ -135,15 +141,33 @@ export function packArchive (plan: PastePlan): Readable {
     return out
 }
 
+// Extensions for dropped content that comes without a name, by media type.
+const MEDIA_EXTENSIONS = new Map([['image/png', '.png'], ['image/jpeg', '.jpg'], ['image/gif', '.gif'], ['image/webp', '.webp']])
+
+/**
+ * The name to upload content without a local path under: its own name (last path component only),
+ * or `dropped` plus an extension for a known media type when it has none (`dropped.png`, `dropped`).
+ */
+export function blobName (name: string, type?: string): string {
+    const base = (name || '').split('/').pop() || ''
+    if (base.trim() && base !== '.' && base !== '..') { return base }
+    return 'dropped' + (MEDIA_EXTENSIONS.get((type || '').split(';')[0].trim().toLowerCase()) || '')
+}
+
 export interface PreparedPaste {
     /** Top-level names inside the paste folder, in clipboard order. */
     names: string[]
     archive: Archive
-    /** Removes the local temp folder used for clipboard pixels (safe to call more than once). */
+    /** Removes the local temp folder used for clipboard pixels and dropped content (safe to call more than once). */
     cleanup: () => Promise<void>
 }
 
-/** Names, walks and limits the items; pixels are written to a private local temp folder as clipboard.png. */
+/**
+ * Names, walks and limits the items. Pixels (as clipboard.png) and content without a local path are
+ * written to one private local temp folder (700, files 600); each blob gets its own numbered
+ * subfolder, so files never overwrite each other there whatever their names. A blob's `size` is
+ * checked against the limits, together with the path items, before its content is read.
+ */
 export async function preparePaste (items: ClipItem[]): Promise<PreparedPaste> {
     let tmp: string | undefined
     const cleanup = async () => {
@@ -152,19 +176,44 @@ export async function preparePaste (items: ClipItem[]): Promise<PreparedPaste> {
         if (dir) { await fs.promises.rm(dir, { recursive: true, force: true }) }
     }
     try {
-        const sources: { path: string, name: string }[] = []
-        for (const item of items) {
-            if (item.kind === 'pixels') {
-                tmp = tmp || await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tabby-paste-plus-')) // mode 700
-                const file = path.join(tmp, 'clipboard.png')
-                await fs.promises.writeFile(file, item.png(), { mode: 0o600 })
-                sources.push({ path: file, name: 'clipboard.png' })
-            } else {
-                sources.push({ path: item.path, name: path.basename(item.path) || 'item' })
-            }
+        const sourceName = (item: ClipItem): string => {
+            if (item.kind === 'pixels') { return 'clipboard.png' }
+            if (item.kind === 'blob') { return blobName(item.name, item.type) }
+            return path.basename(item.path) || 'item'
         }
-        const names = uniqueNames(sources.map(s => typeableName(s.name)))
-        const plan = await planPaste(sources.map((s, i) => ({ path: s.path, name: names[i] })))
+        const names = uniqueNames(items.map(item => typeableName(sourceName(item))))
+
+        const blobs = items.filter(item => item.kind === 'blob')
+        if (blobs.length) {
+            // Before reading anything: the declared sizes, plus every path item.
+            const reserved = { files: blobs.length, bytes: blobs.reduce((sum, b) => sum + b.size, 0) }
+            checkLimits(reserved.files, reserved.bytes)
+            const pathSources = items.flatMap((item, i) => item.kind === 'path' ? [{ path: item.path, name: names[i] }] : [])
+            await planPaste(pathSources, reserved)
+        }
+
+        const sources: { path: string, name: string }[] = []
+        let blobCount = 0
+        for (const [i, item] of items.entries()) {
+            if (item.kind === 'path') {
+                sources.push({ path: item.path, name: names[i] })
+                continue
+            }
+            tmp = tmp || await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tabby-paste-plus-')) // mode 700
+            let file: string
+            if (item.kind === 'pixels') {
+                file = path.join(tmp, 'clipboard.png')
+                await fs.promises.writeFile(file, item.png(), { mode: 0o600 })
+            } else {
+                const dir = path.join(tmp, String(++blobCount))
+                await fs.promises.mkdir(dir, { mode: 0o700 })
+                file = path.join(dir, 'content') // a fixed name: valid on every OS; the archive stores it under names[i]
+                await fs.promises.writeFile(file, await item.read(), { mode: 0o600 })
+            }
+            sources.push({ path: file, name: names[i] })
+        }
+        // Counts the bytes actually written too, in case a blob held more than it declared.
+        const plan = await planPaste(sources)
         const bytes = plan.bytes + plan.entries.length * 1024
         return { names, archive: { bytes, open: () => packArchive(plan) }, cleanup }
     } catch (e) {

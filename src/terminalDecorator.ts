@@ -2,11 +2,12 @@ import type { Subscription } from 'rxjs'
 import type { BaseTerminalTabComponent } from 'tabby-terminal'
 import { TerminalDecorator } from 'tabby-terminal'
 import { collectItems, describeNothingToPaste, getClipboard } from './clipboard'
+import { hookDrop } from './drop'
 import { log, VERSION } from './log'
 import { PastePlusMiddleware } from './middleware'
 import { busyTabs, handledRecently, markHandled, notifyTab, pasteItems } from './paste'
 import { resolveTransport } from './transport'
-import type { ClipItem, PluginTab } from './types'
+import type { ClipItem, PluginTab, Transport } from './types'
 
 type TabbyTab = BaseTerminalTabComponent<any>
 
@@ -18,18 +19,20 @@ export class PastePlusDecorator extends TerminalDecorator {
         tab.session.middleware.unshift(new PastePlusMiddleware(tab))
     }
 
-    // Shared by tab.paste() and the DOM paste event: take over when there is something to upload and somewhere to upload it.
-    takeOver (tab: PluginTab, items: ClipItem[], original: () => unknown): Promise<unknown> {
+    // Shared by tab.paste(), the DOM paste event and drops: take over when there is something to upload
+    // and somewhere to upload it; otherwise (or when the upload fails) call onFallback() instead.
+    // `transport` is a lookup already started (drops start it when the drag enters the tab).
+    takeOver (tab: PluginTab, items: ClipItem[], onFallback: () => unknown, transport?: Promise<Transport | null>, source: 'paste' | 'drop' = 'paste'): Promise<unknown> {
         busyTabs.add(tab)
-        return resolveTransport(tab)
+        return (transport || resolveTransport(tab))
             .then(tr => {
-                if (!tr) { busyTabs.delete(tab); return original() }
-                markHandled(tab)
-                return pasteItems(tab, items, buf => tab.sendInput(buf), tr)
+                if (!tr) { busyTabs.delete(tab); return onFallback() }
+                if (source === 'paste') { markHandled(tab) } // only pastes can arrive twice (tab.paste() and the DOM event)
+                return pasteItems(tab, items, buf => tab.sendInput(buf), tr, source === 'drop' ? 'Drop' : 'Paste')
                     .catch(() => false)
-                    .then(ok => { busyTabs.delete(tab); if (!ok) { return original() } return undefined })
+                    .then(ok => { busyTabs.delete(tab); if (!ok) { return onFallback() } return undefined })
             })
-            .catch(e => { busyTabs.delete(tab); log('takeOver error: ' + (e && e.stack || e)); return original() })
+            .catch(e => { busyTabs.delete(tab); log('takeOver error: ' + (e && e.stack || e)); return onFallback() })
     }
 
     // Cmd+V, Ctrl+Shift+V, Shift+Insert, right-click and middle-click paste all call tab.paste().
@@ -76,11 +79,18 @@ export class PastePlusDecorator extends TerminalDecorator {
         try { tab.destroyed$?.subscribe?.(() => document.removeEventListener('paste', handler, true)) } catch { /* ignore */ }
     }
 
+    // Files and folders dropped onto the terminal: uploaded like a paste, else Tabby's own drop.
+    hookDrop (tab: PluginTab): void {
+        const hooked = hookDrop(tab, (items, onFallback, transport) => this.takeOver(tab, items, onFallback, transport, 'drop'))
+        if (!hooked) { log('drop: not hooked (no terminal element)') }
+    }
+
     attach (terminal: TabbyTab): void {
         const tab = terminal as unknown as PluginTab
         log('attach tab=' + (tab && tab.constructor && tab.constructor.name) + ' hasSshSession=' + ('sshSession' in tab) + ' hasPaste=' + (typeof tab.paste))
         this.hookPaste(tab)
         this.hookDomPaste(tab)
+        this.hookDrop(tab)
         if (!announced) { announced = true; setTimeout(() => notifyTab(tab, 'info', `tabby-paste-plus ${VERSION} is active (SSH tabs, and local tabs running ssh): paste a screenshot, or copied files and folders`), 1500) }
         setTimeout(() => {
             this.attachToSession(tab)

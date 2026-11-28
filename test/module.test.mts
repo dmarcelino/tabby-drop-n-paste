@@ -11,7 +11,7 @@ const requestedAtLoad = [...requested]
 
 test('exports stay stable', () => {
     assert.deepEqual(Object.keys(plugin).sort(), [
-        'PastePlusMiddleware', 'REMOTE_SH', 'clipboardFilePaths', 'collectItems', 'default',
+        'LimitError', 'PastePlusMiddleware', 'REMOTE_SH', 'blobName', 'clipboardFilePaths', 'collectItems', 'default', 'droppedItems',
         'findLocalSsh', 'parseSshCommand', 'pasteItems', 'preparePaste', 'resolveTransport', 'tokenizeCommandLine',
         'uploadViaSystemSsh',
     ])

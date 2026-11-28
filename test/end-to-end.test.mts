@@ -1,12 +1,15 @@
-// Whole paste flows, from the clipboard to the typed paths, with the local `sh` and `tar` as the host.
+// Whole paste and drop flows, from the clipboard or the dropped files to the typed paths, with the
+// local `sh` and `tar` as the host.
 import { test, before } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadPlugin, type RecordingSubject } from './helpers/load-plugin.mts'
-import { FakeClipboard, FakeSshConnection, FakeTab, tempDir, waitFor } from './helpers/fakes.mts'
+import { FakeClipboard, FakeDocument, FakeSshConnection, FakeTab, dragData, fakeFile, tempDir, waitFor } from './helpers/fakes.mts'
 
 const { plugin, electron, createDecorator } = loadPlugin()
+const fakeDocument = new FakeDocument()
+;(globalThis as { document?: unknown }).document = fakeDocument // drops are hooked only where there is a document
 const { PastePlusMiddleware } = plugin
 const skip = process.platform === 'win32' && 'needs a POSIX sh'
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2])
@@ -82,4 +85,39 @@ test('a paste over the limits falls back to a normal paste with an error', { ski
     assert.equal(tab.pasteCalls, 1)
     assert.equal(conn.channels.length, 0, 'nothing was sent')
     assert.deepEqual(tab.notesOf('error'), ['Paste refused: more than 100 MB (the limit for one paste)'])
+})
+
+test('files dropped on the terminal: a folder, a file and a pathless image in one drop folder, all paths typed', { skip }, async (t) => {
+    const before = pasteFolders().length
+    const tab = new FakeTab({ ssh: new FakeSshConnection('sh'), bracketed: true })
+    t.after(() => tab.destroyed$.next(undefined))
+    createDecorator().hookDrop(tab)
+    const drop = (files: unknown[]) => {
+        const dataTransfer = dragData(files)
+        for (const type of ['dragenter', 'dragover', 'drop']) { fakeDocument.dispatch(type, tab.textarea, { dataTransfer }) }
+    }
+
+    drop([
+        fakeFile('project', { path: path.join(src, 'project') }),
+        fakeFile('spec sheet.pdf', { path: path.join(src, 'spec sheet.pdf') }),
+        fakeFile('', { type: 'image/png', content: PNG }), // e.g. dragged from a browser: no local path, no name
+    ])
+    await waitFor(() => tab.inputs.length === 1, { timeoutMs: 10000 })
+    assert.equal(pasteFolders().length, before + 1)
+    const folder = pasteFolders().find(f => fs.existsSync(path.join(f, 'dropped.png')))!
+    assert.match(path.basename(folder), /^\d{8}-\d{6}-\d+$/)
+    const bracketed = (p: string) => `\x1b[200~${p} \x1b[201~`
+    assert.deepEqual(tab.inputs, [[`${folder}/project`, `${folder}/spec sheet.pdf`, `${folder}/dropped.png`].map(bracketed).join('')])
+    assert.equal(fs.readFileSync(path.join(folder, 'project', 'lib', 'main.ts'), 'utf8'), 'export {}')
+    assert.deepEqual(fs.readFileSync(path.join(folder, 'spec sheet.pdf')), fs.readFileSync(path.join(src, 'spec sheet.pdf')))
+    assert.deepEqual(fs.readFileSync(path.join(folder, 'dropped.png')), PNG)
+    assert.deepEqual(tab.notesOf('error'), [])
+
+    drop([fakeFile('spec sheet.pdf', { path: path.join(src, 'spec sheet.pdf') })])
+    await waitFor(() => tab.inputs.length === 2, { timeoutMs: 10000 })
+    assert.equal(pasteFolders().length, before + 2, 'a second drop makes a second folder')
+    const second = /^\x1b\[200~(.+)\/spec sheet\.pdf \x1b\[201~$/.exec(tab.inputs[1])
+    assert.ok(second, JSON.stringify(tab.inputs[1]))
+    assert.notEqual(second[1], folder)
+    assert.ok(fs.existsSync(path.join(second[1], 'spec sheet.pdf')))
 })

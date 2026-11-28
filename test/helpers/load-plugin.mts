@@ -15,6 +15,7 @@ interface NgProvider { provide: unknown, multi: boolean, useFactory: () => Paste
 export interface StubTerminalDecorator { subscriptions: unknown[] }
 export interface StubTabbyTerminal { TerminalDecorator: new () => StubTerminalDecorator, SessionMiddleware: new () => unknown }
 export interface RecordingSubject { values: unknown[] }
+export interface StubElectron { clipboard: unknown, webUtils?: { getPathForFile: (file: unknown) => string } }
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 export const root = path.resolve(here, '..', '..')
@@ -28,7 +29,7 @@ const STUBS: Record<string, string> = {
 
 export interface Loaded {
     plugin: Plugin
-    electron: { clipboard: unknown }
+    electron: StubElectron
     tabbyTerminal: StubTabbyTerminal
     ngConfig: { providers: NgProvider[] }
     home: string
@@ -70,7 +71,7 @@ export function loadPlugin (): Loaded {
     const require = createRequire(import.meta.url)
     const angular = require(STUBS['@angular/core']) as { modules: { providers: NgProvider[] }[] }
     const tabbyTerminal = require(STUBS['tabby-terminal']) as StubTabbyTerminal
-    const electron = require(STUBS.electron) as { clipboard: unknown }
+    const electron = require(STUBS.electron) as StubElectron
     const plugin = require(BUNDLE) as Plugin
     const ngConfig = angular.modules[0]
 

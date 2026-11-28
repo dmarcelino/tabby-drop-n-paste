@@ -10,9 +10,10 @@
 import './log' // must stay first: logs "loaded v…" before anything else is loaded
 import { NgModule } from '@angular/core'
 import { TerminalDecorator } from 'tabby-terminal'
-import { preparePaste } from './archive'
+import { LimitError, blobName, preparePaste } from './archive'
 import { clipboardFilePaths, collectItems } from './clipboard'
 import { installDiagnostics } from './diagnostics'
+import { droppedItems } from './drop'
 import { findLocalSsh, parseSshCommand, tokenizeCommandLine } from './localSsh'
 import { PastePlusMiddleware } from './middleware'
 import { pasteItems } from './paste'
@@ -29,5 +30,5 @@ installDiagnostics()
 })
 export default class PastePlusModule {}
 
-export { PastePlusMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, REMOTE_SH, parseSshCommand, tokenizeCommandLine, findLocalSsh, resolveTransport, uploadViaSystemSsh }
+export { PastePlusMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, parseSshCommand, tokenizeCommandLine, findLocalSsh, resolveTransport, uploadViaSystemSsh }
 export type * from './types'

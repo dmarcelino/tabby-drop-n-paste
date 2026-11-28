@@ -175,6 +175,7 @@ export interface FakeTabOptions {
     sshSession?: PluginTab['sshSession']
     bracketed?: boolean
     childProcesses?: ChildProcessInfo[]
+    profile?: PluginTab['profile']
 }
 
 export interface FakeSession {
@@ -182,13 +183,19 @@ export interface FakeSession {
     getChildProcesses?: () => Promise<ChildProcessInfo[]>
 }
 
-/** A Tabby terminal tab. Pass `ssh` for a builtin SSH tab, `childProcesses` for a local tab. */
+/**
+ * A Tabby terminal tab. Pass `ssh` for a builtin SSH tab, `childProcesses` for a local tab.
+ * `content.nativeElement` is the terminal's host element; xterm's textarea is a child of it.
+ */
 export class FakeTab implements PluginTab {
     notes: { kind: NotificationKind, msg: string }[] = []
     notifications: Record<NotificationKind, (msg: string) => void>
     inputs: string[] = []
     pasteCalls = 0
-    textarea = { tagName: 'TEXTAREA', className: 'xterm-helper-textarea' }
+    host = new FakeElement('DIV')
+    textarea = new FakeElement('TEXTAREA')
+    content: { nativeElement?: HTMLElement } | null = { nativeElement: this.host as unknown as HTMLElement }
+    profile?: PluginTab['profile']
     frontend?: { supportsBracketedPaste: () => boolean, xterm: { textarea: unknown } }
     destroyed$ = new Subject<unknown>()
     sessionChanged$ = new Subject<unknown>()
@@ -196,12 +203,15 @@ export class FakeTab implements PluginTab {
     sshSession?: PluginTab['sshSession']
     paste: () => Promise<unknown>
 
-    constructor ({ ssh, sshSession, bracketed = false, childProcesses = [] }: FakeTabOptions = {}) {
+    constructor ({ ssh, sshSession, bracketed = false, childProcesses = [], profile }: FakeTabOptions = {}) {
         const note = (kind: NotificationKind) => (msg: string) => { this.notes.push({ kind, msg }) }
         this.notifications = { error: note('error'), notice: note('notice'), info: note('info') }
+        this.textarea.className = 'xterm-helper-textarea'
+        this.host.appendChild(this.textarea)
         this.frontend = { supportsBracketedPaste: () => bracketed, xterm: { textarea: this.textarea } }
         this.session = { middleware: [], getChildProcesses: async () => childProcesses }
         if (sshSession !== undefined) { this.sshSession = sshSession } else if (ssh !== undefined) { this.sshSession = { ssh } }
+        if (profile !== undefined) { this.profile = profile }
         // An own property (not a prototype method) so the plugin can replace it, as it does on Tabby tabs.
         this.paste = async () => { this.pasteCalls++ }
     }
@@ -212,6 +222,9 @@ export class FakeTab implements PluginTab {
 /** Partial tab objects for functions that only look at a few members. */
 export const asTab = (x: object): PluginTab => x as PluginTab
 
+/** What a drag event carries (a DOM DataTransfer, as far as the plugin reads it). */
+export interface FakeDragData { types: string[], files: unknown[], dropEffect: string }
+
 export interface FakeEvent {
     type: string
     target: unknown
@@ -219,18 +232,22 @@ export interface FakeEvent {
     propagationStopped: boolean
     preventDefault: () => void
     stopImmediatePropagation: () => void
+    dataTransfer?: FakeDragData
 }
 
-/** document double: capture-phase listeners only, dispatch() runs them in order. */
+type Listener = (ev: FakeEvent) => void
+
+/** document double: capture-phase listeners only, dispatch() runs them in order until one stops the event. */
 export class FakeDocument {
-    listeners: { type: string, fn: (ev: FakeEvent) => void }[] = []
-    addEventListener (type: string, fn: (ev: FakeEvent) => void): void { this.listeners.push({ type, fn }) }
-    removeEventListener (type: string, fn: (ev: FakeEvent) => void): void {
+    listeners: { type: string, fn: Listener }[] = []
+    addEventListener (type: string, fn: Listener): void { this.listeners.push({ type, fn }) }
+    removeEventListener (type: string, fn: Listener): void {
         const i = this.listeners.findIndex(l => l.type === type && l.fn === fn)
         if (i >= 0) { this.listeners.splice(i, 1) }
     }
     count (type: string): number { return this.listeners.filter(l => l.type === type).length }
-    dispatch (type: string, target: unknown): FakeEvent {
+    /** A new event of `type` on `target`, with `extra` merged in (e.g. { dataTransfer }). */
+    dispatch (type: string, target: unknown, extra: Partial<FakeEvent> = {}): FakeEvent {
         const ev: FakeEvent = {
             type,
             target,
@@ -238,14 +255,123 @@ export class FakeDocument {
             propagationStopped: false,
             preventDefault () { this.defaultPrevented = true },
             stopImmediatePropagation () { this.propagationStopped = true },
+            ...extra,
         }
+        return this.dispatchEvent(ev)
+    }
+    /** Runs the listeners for an existing event (an element's dispatchEvent() ends up here). */
+    dispatchEvent<E extends FakeEvent> (ev: E): E {
         for (const l of [...this.listeners]) {
-            if (l.type !== type) { continue }
+            if (l.type !== ev.type) { continue }
             l.fn(ev)
             if (ev.propagationStopped) { break }
         }
         return ev
     }
+    createElement (tagName: string): FakeElement { return new FakeElement(tagName.toUpperCase(), this) }
+}
+
+/**
+ * DOM element double: a tree (children, contains, appendChild, remove), a style object, and
+ * dispatchEvent(), which records the event and runs the document's capture listeners for it.
+ */
+export class FakeElement {
+    tagName: string
+    className = ''
+    textContent = ''
+    style: Record<string, string> = {}
+    children: FakeElement[] = []
+    parent: FakeElement | null = null
+    rect = { left: 10, top: 20, width: 640, height: 480 }
+    /** Events passed to dispatchEvent(), in order. */
+    dispatched: FakeEvent[] = []
+    doc?: FakeDocument
+
+    constructor (tagName = 'DIV', doc?: FakeDocument) { this.tagName = tagName; this.doc = doc }
+    contains (node: unknown): boolean {
+        for (let n = node; n instanceof FakeElement; n = n.parent) { if (n === this) { return true } }
+        return false
+    }
+    appendChild<T extends FakeElement> (child: T): T {
+        child.remove()
+        child.parent = this
+        this.children.push(child)
+        return child
+    }
+    remove (): void {
+        if (!this.parent) { return }
+        const siblings = this.parent.children
+        siblings.splice(siblings.indexOf(this), 1)
+        this.parent = null
+    }
+    getBoundingClientRect (): { left: number, top: number, width: number, height: number } { return { ...this.rect } }
+    dispatchEvent (ev: FakeEvent): boolean {
+        ev.target = this
+        this.dispatched.push(ev)
+        const doc = this.doc || (globalThis as { document?: unknown }).document
+        if (doc instanceof FakeDocument) { doc.dispatchEvent(ev) }
+        return !ev.defaultPrevented
+    }
+}
+
+/** DataTransfer stand-in: items.add(file) adds to `files`, and 'Files' to `types`. */
+export class FakeDataTransfer implements FakeDragData {
+    files: unknown[] = []
+    types: string[] = []
+    dropEffect = 'none'
+    items = {
+        add: (file: unknown) => {
+            this.files.push(file)
+            if (!this.types.includes('Files')) { this.types.push('Files') }
+        },
+    }
+}
+
+/** DragEvent stand-in (the plugin builds one for the hand-back); the target is set on dispatch. */
+export class FakeDragEvent implements FakeEvent {
+    type: string
+    target: unknown = null
+    dataTransfer?: FakeDragData
+    bubbles: boolean
+    cancelable: boolean
+    defaultPrevented = false
+    propagationStopped = false
+    constructor (type: string, init: { dataTransfer?: FakeDragData, bubbles?: boolean, cancelable?: boolean } = {}) {
+        this.type = type
+        this.dataTransfer = init.dataTransfer
+        this.bubbles = !!init.bubbles
+        this.cancelable = !!init.cancelable
+    }
+    preventDefault (): void { this.defaultPrevented = true }
+    stopImmediatePropagation (): void { this.propagationStopped = true }
+}
+
+/** Installs the DataTransfer and DragEvent stand-ins as globals (before the plugin hands back a drop). */
+export function installDragGlobals (): void {
+    const g = globalThis as Record<string, unknown>
+    g.DataTransfer = FakeDataTransfer
+    g.DragEvent = FakeDragEvent
+}
+
+/** A dropped DOM File: `path` is what webUtils.getPathForFile returns for it ('' or absent: none). */
+export interface FakeFile { name: string, type: string, size: number, path?: string, reads: number, arrayBuffer: () => Promise<ArrayBuffer> }
+
+export function fakeFile (name: string, { path: p, type = '', content = '', size }: { path?: string, type?: string, content?: string | Buffer, size?: number } = {}): FakeFile {
+    const bytes = Buffer.from(content)
+    const file: FakeFile = {
+        name,
+        type,
+        size: size ?? bytes.length,
+        reads: 0,
+        arrayBuffer: async () => { file.reads++; return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) as ArrayBuffer },
+    }
+    if (p !== undefined) { file.path = p }
+    return file
+}
+
+/** A drag event's dataTransfer: files (types ['Files']), or text only when there are none. */
+export function dragData (files: unknown[] = [], types?: string[]): FakeDragData {
+    return { types: types || (files.length ? ['Files'] : ['text/plain']), files, dropEffect: 'none' }
 }
 
 export function tempDir (prefix = 'clip-test-'): string {

@@ -1,6 +1,6 @@
 # tabby-paste-plus
 
-Paste **files, folders and screenshots** into remote TUIs (Claude Code, Codex, …) running over SSH in Tabby.
+Paste or drag and drop **files, folders and screenshots** into remote TUIs (Claude Code, Codex, …) running over SSH in Tabby.
 
 In an SSH tab, paste with any of `Ctrl+V`, `Cmd+V`, `Ctrl+Shift+V`, `Shift+Insert`, right-click or middle-click. If the clipboard holds
 
@@ -22,6 +22,16 @@ Client side: Linux (X11/Wayland), macOS, Windows — local tabs and text pastes 
 - **Folders** are uploaded with all their files and subfolders; the path typed is the folder's. Symlinks inside a folder stay symlinks; a copied symlink is replaced by what it points to. Sockets, devices and FIFOs are skipped.
 - **Limits**: at most **100 MB** and **1,000 files** per paste, counting files inside folders. Above either, nothing is uploaded: an error notification names the limit and the normal paste happens.
 - **Typed paths**: when the app enabled bracketed paste (Claude Code, Codex, …) each path is sent as its own paste, exactly like drag-and-drop, so the TUI shows `[Image #1]` for images; at a shell prompt the paths are typed as text, single-quoted when they contain spaces or other shell characters.
+
+## Drag and drop
+
+Dropping files or folders onto an SSH tab (a built-in SSH tab, or a local tab running `ssh`, see below) uploads them the same way as a paste: one upload per drop, into a new folder `~/.cache/tabby-paste-plus/<YYYYMMDD-HHMMSS-pid>/` on the host, with the same names, limits, privacy and cleanup. The remote path of each dropped item is then typed in the tab you dropped on, even when it is not the focused pane of a split tab.
+
+- **Overlay**: while you drag files over a tab that can upload them, the tab shows *Drop to upload to &lt;host&gt;* (the profile's host for built-in SSH tabs, the `ssh` destination for local tabs). If the tab is still uploading an earlier paste or drop, it shows *Upload in progress* instead. Tabs that cannot upload show nothing.
+- **Files without a local path**, such as an image dragged from a web browser, are uploaded under the name they come with. If they have no name, they become `dropped` plus an extension for common image types (`dropped.png`).
+- **Normal drop otherwise**: on a tab that is not connected over SSH, and whenever an upload fails or is refused (no `tar` on the host, over a limit, connection error), Tabby's normal drop happens, typing the local paths. Failures also show an error notification (*Drop failed: …* or, over a limit, *Drop refused: …*).
+- **One at a time**: a drop onto a tab that is still uploading is ignored.
+- Dragged text and links are not uploaded; they reach Tabby unchanged.
 
 ## Install
 
@@ -56,7 +66,7 @@ TypeScript in `src/`, bundled by webpack into `dist/index.js` (Tabby, Angular an
 - `npm run typecheck` — type-check `src/` and `test/`
 - `npm run test:coverage` — tests plus coverage of the bundle
 
-`src/index.ts` is the Angular module Tabby loads; `src/terminalDecorator.ts` hooks each terminal's paste entry points, `src/middleware.ts` catches Ctrl+V in the session, `src/clipboard.ts` reads the clipboard, `src/archive.ts` names, checks and packs the items, `src/upload.ts` and `src/transport.ts` send the archive and hold the host-side script, `src/paste.ts` types the resulting paths.
+`src/index.ts` is the Angular module Tabby loads; `src/terminalDecorator.ts` hooks each terminal's paste entry points, `src/drop.ts` handles drag-and-drop (claiming drops, handing them back to Tabby, the overlay), `src/middleware.ts` catches Ctrl+V in the session, `src/clipboard.ts` reads the clipboard, `src/archive.ts` names, checks and packs the items, `src/upload.ts` and `src/transport.ts` send the archive and hold the host-side script, `src/paste.ts` types the resulting paths.
 
 ## Notes
 

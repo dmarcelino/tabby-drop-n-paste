@@ -1,5 +1,5 @@
 // Packing a paste: one tar stream, every top-level item stored under its own (unique) name.
-import { test, describe } from 'node:test'
+import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -8,7 +8,7 @@ import { loadPlugin } from './helpers/load-plugin.mts'
 import { tempDir } from './helpers/fakes.mts'
 import type { Archive, ClipItem } from '../src/types.ts'
 
-const { preparePaste } = loadPlugin().plugin
+const { preparePaste, blobName, LimitError } = loadPlugin().plugin
 
 interface Listed { path: string, type: string, size: number, linkpath?: string, mode: number, mtime?: Date, uid?: number, uname?: string }
 
@@ -255,5 +255,174 @@ describe('local files changing or failing', { skip: process.platform === 'win32'
         stream.destroy()
         await new Promise(resolve => setTimeout(resolve, 300))
         assert.ok(openFds() <= before, `${openFds() - before} file(s) left open`)
+    })
+})
+
+/** Every file entry of the archive with its exact bytes, in order. */
+async function contentsOf (archive: Archive): Promise<[string, Buffer][]> {
+    const out: [string, Buffer][] = []
+    const parser = new Parser({
+        onReadEntry: (e: ReadEntry) => {
+            const chunks: Buffer[] = []
+            e.on('data', (c: Buffer) => chunks.push(c))
+            e.on('end', () => { if (e.type === 'File') { out.push([e.path, Buffer.concat(chunks)]) } })
+        },
+    })
+    const ended = new Promise(resolve => parser.on('end', resolve))
+    for await (const c of archive.open()) { parser.write(c) }
+    parser.end()
+    await ended
+    return out
+}
+
+const MB = 1024 * 1024
+
+describe('dropped content without a local path (blobs)', () => {
+    let tmp: string
+    const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP }
+    beforeEach(() => { tmp = tempDir(); process.env.TMPDIR = process.env.TMP = process.env.TEMP = tmp })
+    afterEach(() => {
+        for (const [k, v] of Object.entries(saved)) { if (v === undefined) { delete process.env[k] } else { process.env[k] = v } }
+    })
+
+    /** A blob that records whether its content was read; `size` defaults to the content's length. */
+    const blob = (name: string, content: string | Buffer, opts: { size?: number, type?: string } = {}) => {
+        const data = Buffer.from(content)
+        const b = { kind: 'blob' as const, name, type: opts.type, size: opts.size ?? data.length, reads: 0, read: async () => { b.reads++; return new Uint8Array(data) } }
+        return b
+    }
+
+    test('arrives under its own name with its exact bytes', async () => {
+        const bytes = Buffer.alloc(70000)
+        for (let i = 0; i < bytes.length; i++) { bytes[i] = (i * 13) % 256 }
+        const p = await preparePaste([blob('cat.webp', bytes, { type: 'image/webp' })])
+        assert.deepEqual(p.names, ['cat.webp'])
+        assert.deepEqual(await contentsOf(p.archive), [['cat.webp', bytes]])
+        await p.cleanup()
+    })
+
+    test('two blobs with the same name get unique names and keep their own contents', async () => {
+        const p = await preparePaste([blob('image.png', 'first'), blob('image.png', 'second')])
+        assert.deepEqual(p.names, ['image.png', 'image (2).png'])
+        assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['image.png', 'first'], ['image (2).png', 'second']])
+        await p.cleanup()
+    })
+
+    test('a blob, pixels and a file from disk land in the same archive, in drop order', async () => {
+        const d = files({ 'notes.txt': 'from disk' })
+        const p = await preparePaste([item(path.join(d, 'notes.txt')), blob('clipboard.png', 'blob'), { kind: 'pixels', png: () => Buffer.from('pixels') }])
+        assert.deepEqual(p.names, ['notes.txt', 'clipboard.png', 'clipboard (2).png'])
+        assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['notes.txt', 'from disk'], ['clipboard.png', 'blob'], ['clipboard (2).png', 'pixels']])
+        await p.cleanup()
+    })
+
+    test('is written to a private temp folder that cleanup() removes', { skip: process.platform === 'win32' && 'POSIX permissions' }, async () => {
+        const p = await preparePaste([blob('a.txt', 'a'), blob('a.txt', 'b'), { kind: 'pixels', png: () => Buffer.from('x') }])
+        const [folder] = fs.readdirSync(tmp)
+        const root = path.join(tmp, folder)
+        const modes = (dir: string): [string, number][] => fs.readdirSync(dir).flatMap(n => {
+            const full = path.join(dir, n)
+            const entry: [string, number] = [path.relative(root, full), fs.statSync(full).mode & 0o777]
+            return fs.statSync(full).isDirectory() ? [entry, ...modes(full)] : [entry]
+        })
+        assert.equal(fs.statSync(root).mode & 0o777, 0o700)
+        for (const [rel, mode] of modes(root)) { assert.equal(mode, fs.statSync(path.join(root, rel)).isDirectory() ? 0o700 : 0o600, rel) }
+        await p.cleanup()
+        assert.deepEqual(fs.readdirSync(tmp), [])
+    })
+
+    test('leaves no temp folder behind when reading it fails', async () => {
+        const failing = { kind: 'blob' as const, name: 'b.png', size: 3, read: async (): Promise<Uint8Array> => { throw new Error('gone') } }
+        await assert.rejects(preparePaste([blob('a.png', 'aaa'), failing]), /gone/)
+        assert.deepEqual(fs.readdirSync(tmp), [])
+    })
+
+    test('leaves no temp folder behind when the paste is refused after writing', async () => {
+        // Declares 0 bytes but holds 1, next to a (sparse) file of exactly 100 MB: caught when the written files are counted.
+        const d = files({})
+        const big = path.join(d, 'big.bin')
+        fs.writeFileSync(big, '')
+        fs.truncateSync(big, 100 * MB)
+        const liar = { kind: 'blob' as const, name: 'liar.bin', size: 0, read: async () => new Uint8Array(1) }
+        await assert.rejects(preparePaste([item(big), liar]), LimitError)
+        assert.deepEqual(fs.readdirSync(tmp).filter(n => n.startsWith('tabby-paste-plus-')), [])
+    })
+
+    describe('limits, checked before the content is read', () => {
+        test('a blob of exactly 100 MB passes', async () => {
+            const b = blob('big.bin', 'small stand-in', { size: 100 * MB })
+            const p = await preparePaste([b])
+            assert.deepEqual(p.names, ['big.bin'])
+            assert.equal(b.reads, 1)
+            await p.cleanup()
+        })
+
+        test('a blob of 100 MB + 1 byte is refused without being read', async () => {
+            const b = blob('big.bin', 'x', { size: 100 * MB + 1 })
+            await assert.rejects(preparePaste([b]), (e: Error) => e instanceof LimitError && e.message === 'more than 100 MB (the limit for one paste)')
+            assert.equal(b.reads, 0)
+            assert.deepEqual(fs.readdirSync(tmp), [])
+        })
+
+        test('blob sizes add up', async () => {
+            const a = blob('a.bin', 'a', { size: 50 * MB })
+            const b = blob('b.bin', 'b', { size: 50 * MB + 1 })
+            await assert.rejects(preparePaste([a, b]), LimitError)
+            assert.deepEqual([a.reads, b.reads], [0, 0])
+        })
+
+        test('blob sizes count with files from disk towards the total', async () => {
+            const d = files({ 'ten.txt': '0123456789' })
+            const over = blob('b.bin', 'b', { size: 100 * MB - 9 })
+            await assert.rejects(preparePaste([item(path.join(d, 'ten.txt')), over]), LimitError)
+            assert.equal(over.reads, 0)
+
+            const fits = blob('b.bin', 'b', { size: 100 * MB - 10 })
+            const p = await preparePaste([fits, item(path.join(d, 'ten.txt'))])
+            assert.deepEqual(p.names, ['b.bin', 'ten.txt'])
+            assert.equal(fits.reads, 1)
+            await p.cleanup()
+        })
+
+        test('blobs count as files towards the file limit', async () => {
+            const blobs = Array.from({ length: 1001 }, (_, i) => blob(`${i}.txt`, 'x'))
+            await assert.rejects(preparePaste(blobs), { message: 'more than 1,000 files (the limit for one paste)' })
+            assert.ok(blobs.every(b => b.reads === 0))
+        })
+    })
+
+    describe('names', () => {
+        test('a blob without a name is called "dropped", with an extension for known image types', () => {
+            assert.equal(blobName('', 'image/png'), 'dropped.png')
+            assert.equal(blobName('', 'image/jpeg'), 'dropped.jpg')
+            assert.equal(blobName('', 'image/gif'), 'dropped.gif')
+            assert.equal(blobName('  ', 'image/webp'), 'dropped.webp')
+            assert.equal(blobName('', 'IMAGE/PNG'), 'dropped.png')
+            assert.equal(blobName('', 'application/x-unknown'), 'dropped')
+            assert.equal(blobName('', ''), 'dropped')
+            assert.equal(blobName(''), 'dropped')
+        })
+
+        test('a blob with a name keeps it; only its last path component is used', () => {
+            assert.equal(blobName('cat.webp', 'image/webp'), 'cat.webp')
+            assert.equal(blobName('photo', 'image/png'), 'photo')
+            assert.equal(blobName('../../etc/passwd'), 'passwd')
+            assert.equal(blobName('..', 'image/png'), 'dropped.png')
+            assert.equal(blobName('dir/', 'image/gif'), 'dropped.gif')
+        })
+
+        test('an unnamed blob is uploaded as dropped.png, and a second one as dropped (2).png', async () => {
+            const p = await preparePaste([blob('', 'a', { type: 'image/png' }), blob('', 'b', { type: 'image/png' })])
+            assert.deepEqual(p.names, ['dropped.png', 'dropped (2).png'])
+            assert.deepEqual(paths(await listArchive(p.archive)), p.names)
+            await p.cleanup()
+        })
+
+        test('shell syntax and control characters in a blob name are made typeable like other top-level names', async () => {
+            const p = await preparePaste([blob('x;$(touch pwned)\x1b.png', 'x'), blob('x___touch pwned__.png', 'y')])
+            assert.deepEqual(p.names, ['x___touch pwned__.png', 'x___touch pwned__ (2).png'])
+            assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['x___touch pwned__.png', 'x'], ['x___touch pwned__ (2).png', 'y']])
+            await p.cleanup()
+        })
     })
 })

@@ -25,17 +25,17 @@ export function shellQuote (p: string): string {
  * Upload all items as one paste and call emit(buffer) with the typed paths.
  * Resolves true when the paths were emitted; false (after an error notification) otherwise.
  */
-export async function pasteItems (tab: PluginTab, items: ClipItem[], emit: (data: Buffer) => void, transport?: Transport | null): Promise<boolean> {
+export async function pasteItems (tab: PluginTab, items: ClipItem[], emit: (data: Buffer) => void, transport?: Transport | null, what: 'Paste' | 'Drop' = 'Paste'): Promise<boolean> {
     const notify = (kind: NotificationKind, msg: string) => notifyTab(tab, kind, msg)
     const errorText = (e: unknown) => (e as Error)?.message || String(e)
     const tr = transport || await resolveTransport(tab)
-    if (!tr) { notify('error', 'Paste: this tab is not connected to an SSH host'); return false }
+    if (!tr) { notify('error', `${what}: this tab is not connected to an SSH host`); return false }
     let prepared: PreparedPaste
     try {
         prepared = await preparePaste(items)
     } catch (e) {
         log('prepare error: ' + ((e as Error)?.stack || e))
-        notify('error', `${e instanceof LimitError ? 'Paste refused' : 'Paste failed'}: ${errorText(e)}`)
+        notify('error', `${what} ${e instanceof LimitError ? 'refused' : 'failed'}: ${errorText(e)}`)
         return false
     }
     let paths: string[]
@@ -45,7 +45,7 @@ export async function pasteItems (tab: PluginTab, items: ClipItem[], emit: (data
         paths = prepared.names.map(name => `${folder}/${name}`)
     } catch (e) {
         log('upload error: ' + ((e as Error)?.stack || e))
-        notify('error', `Paste failed: ${errorText(e)}`)
+        notify('error', `${what} failed: ${errorText(e)}`)
         return false
     } finally {
         await prepared.cleanup().catch(() => {})
