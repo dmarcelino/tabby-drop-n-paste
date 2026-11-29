@@ -43,7 +43,9 @@ Steps marked **[user]** need the maintainer's npm or GitHub login, 2FA, a secret
 ## 6. Local gate and pull request
 
 - [x] 6.1 Run the full local gate. Verify: `npm run typecheck`, `npm test` (builds) and `npm run check:package` pass with no new build warnings; `openspec validate add-npm-release-pipeline --strict` passes.
-- [ ] 6.2 *(after confirmation)* Create a branch, commit, push and open the PR. Verify: `gh pr checks` shows `ci.yml` passing on ubuntu, macOS and Windows, and no Release run exists (`gh run list --workflow release.yml` is empty). If a test fails only on Windows or macOS, fix it when the test's own assumption is at fault; if it shows a plugin bug, stop and ask (design, Risks).
+- [x] 6.2 *(after confirmation)* Create a branch, commit, push and open the PR. Verify: `gh pr checks` shows `ci.yml` passing on ubuntu, macOS and Windows, and no Release run exists (`gh run list --workflow release.yml` is empty). If a test fails only on Windows or macOS, fix it when the test's own assumption is at fault; if it shows a plugin bug, stop and ask (design, Risks).
+
+  Done: PR #3. The first run failed 24 tests on Windows, all from test assumptions (Windows-illegal fixture names, POSIX file URLs, a Windows path as the server's upload path, TEMP/TMP and POSIX modes, `npm.cmd`, CRLF checkouts, Git Bash paths); fixed in the tests, no plugin code changed. Second run: ubuntu, macOS and Windows pass (Windows: 392 passed, 46 skipped, 0 failed). No Release run exists.
 - [ ] 6.3 **[user]** Review and merge the PR on GitHub (squash or merge, as usual). Verify: `git switch main && git pull --ff-only` shows the merge, and `ci.yml` passed on `main`.
 
 ## 7. GitHub setup
