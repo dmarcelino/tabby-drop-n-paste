@@ -302,7 +302,7 @@ describe('destination', () => {
         reportFolder(tab, proj)
         const emitted: Buffer[] = []
         assert.equal(await pasteItems(tab, [item('notes.txt', 'new')], b => emitted.push(b)), true)
-        const real = fs.realpathSync(proj)
+        const real = proj // the host gives the folder as the shell sees it (pwd)
         assert.deepEqual(emitted.map(String), [`${real}/notes_2.txt `])
         assert.equal(fs.readFileSync(path.join(proj, 'notes.txt'), 'utf8'), 'old')
         assert.equal(fs.readFileSync(path.join(proj, 'notes_2.txt'), 'utf8'), 'new')

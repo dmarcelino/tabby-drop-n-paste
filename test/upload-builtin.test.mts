@@ -68,7 +68,7 @@ describe('against a real sh', { skip }, () => {
         const p = await realArchive({ 'notes.txt': 'new', 'shot.png': 'png' })
         const conn = new FakeSshConnection('sh')
         const reply = await upload(conn, p.archive, { target, cleanupDays: 7 })
-        assert.equal(reply.folder, fs.realpathSync(target))
+        assert.equal(reply.folder, target, 'as the shell sees it (pwd), symbolic links not resolved')
         assert.equal(reply.fallback, undefined)
         assert.deepEqual([...reply.finals].sort(), [['notes.txt', 'notes_2.txt'], ['shot.png', 'shot.png']])
         assert.equal(fs.readFileSync(path.join(target, 'notes_2.txt'), 'utf8'), 'new')
@@ -79,7 +79,7 @@ describe('against a real sh', { skip }, () => {
         const target = path.join(tempDir(), 'notes ')
         fs.mkdirSync(target)
         const reply = await upload(new FakeSshConnection('sh'), (await realArchive({ 'a.png': 'png' })).archive, { target, cleanupDays: 7 })
-        assert.equal(reply.folder, fs.realpathSync(target))
+        assert.equal(reply.folder, target)
         assert.ok(reply.folder.endsWith('notes '))
         assert.ok(fs.existsSync(path.join(target, 'a.png')))
     })
@@ -146,6 +146,16 @@ describe('host responses', () => {
         const conn = new FakeSshConnection({ stdout: `fallback ${other} missing\nitem ${other} a.txt/a_9.txt\nitem {TOKEN} a.txt/a.txt\nok {TOKEN} /home/u/proj\n` })
         const reply = await upload(conn, raw(Buffer.from('x')), { target: '/home/u/proj', cleanupDays: 7 })
         assert.deepEqual(reply, { folder: '/home/u/proj', finals: new Map([['a.txt', 'a.txt']]) })
+    })
+
+    test('an error after some items reached the terminal\'s current folder names them', async () => {
+        const conn = new FakeSshConnection({ stdout: 'start {TOKEN}\nitem {TOKEN} a.txt/a.txt\nitem {TOKEN} b.txt/b_2.txt\n', stderr: 'mv: cannot move c.txt: Permission denied\n' })
+        await assert.rejects(upload(conn, raw(Buffer.from('x')), { target: '/home/u/proj', cleanupDays: 7 }), { message: 'mv: cannot move c.txt: Permission denied (already in /home/u/proj: a.txt, b_2.txt)' })
+    })
+
+    test('a lost reply after some items reached the terminal\'s current folder names them too, at most three', async () => {
+        const conn = new FakeSshConnection({ stdout: 'start {TOKEN}\n' + ['a', 'b', 'c', 'd', 'e'].map(n => `item {TOKEN} ${n}/${n}\n`).join('') })
+        await assert.rejects(upload(conn, raw(Buffer.from('x')), { target: '~/proj', cleanupDays: 7 }), { message: 'the host\'s reply was lost; the upload may have reached the host (already in ~/proj: a, b, c and 2 more)' })
     })
 
     test('leaves the script\'s own lines out of an error', async () => {

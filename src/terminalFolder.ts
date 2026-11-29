@@ -256,10 +256,14 @@ export async function folderFor (tab: PluginTab, transport: Transport): Promise<
 /**
  * Tabby's own answer for the tab's folder, when its session gives one within the timeout and it is
  * usable. Only for tabs with their own SSH connection: a local tab would answer with a local folder.
+ * Not once Tabby has read a report itself (reportedCWD, set by Tabby's BaseSession): Tabby's own SSH
+ * session answers with that report, a leading "~" replaced by this computer's home folder. tomux's
+ * session answers from tmux and sets no reportedCWD unless a report passed through it, in which
+ * case the plugin has normally read that report too.
  */
 async function tabWorkingDirectory (tab: PluginTab): Promise<string | null> {
     const session = tab.session
-    if (!tab.sshSession || !session?.getWorkingDirectory || !session.supportsWorkingDirectory?.()) { return null }
+    if (!tab.sshSession || session?.reportedCWD || !session?.getWorkingDirectory || !session.supportsWorkingDirectory?.()) { return null }
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), WORKING_DIRECTORY_TIMEOUT_MS) })
     try {

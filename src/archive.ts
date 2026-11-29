@@ -24,19 +24,23 @@ export const PASTE_MARKER = '.tabby-drop-n-paste'
  * `archive.tar_2.gz`, ... The suffix adds no space or parenthesis, so a typed path stays one shell word.
  * Names are compared ignoring case and Unicode normalisation, as a case-insensitive host file system
  * (macOS) would: `Notes.txt` then `notes.txt` gives `notes_2.txt`. Each keeps its own spelling.
- * PASTE_MARKER counts as taken, so a pasted item never replaces the paste folder's marker: it
- * becomes `.tabby-drop-n-paste_2`. REMOTE_SH (upload.ts) uses the same rule for names already taken
- * in the terminal's current folder.
+ * The first item with a name keeps it, and a generated name never takes the name of another item,
+ * even a later one: `notes.txt`, `notes.txt`, `notes_2.txt` gives `notes.txt`, `notes_3.txt`,
+ * `notes_2.txt`. PASTE_MARKER counts as taken, so a pasted item never replaces the paste folder's
+ * marker: it becomes `.tabby-drop-n-paste_2`. REMOTE_SH (upload.ts) uses the same rule for names
+ * already taken in the terminal's current folder.
  */
 export function uniqueNames (names: string[]): string[] {
     const key = (name: string) => name.normalize('NFC').toLowerCase()
-    const used = new Set<string>([key(PASTE_MARKER)])
+    const taken = new Set<string>([key(PASTE_MARKER), ...names.map(key)]) // every item's own name is reserved
+    const kept = new Set<string>([key(PASTE_MARKER)])
     return names.map(original => {
+        if (!kept.has(key(original))) { kept.add(key(original)); return original }
         const ext = path.posix.extname(original)
         const stem = original.slice(0, original.length - ext.length)
         let name = original
-        for (let i = 2; used.has(key(name)); i++) { name = `${stem}_${i}${ext}` }
-        used.add(key(name))
+        for (let i = 2; taken.has(key(name)); i++) { name = `${stem}_${i}${ext}` }
+        taken.add(key(name))
         return name
     })
 }

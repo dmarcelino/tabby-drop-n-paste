@@ -223,7 +223,14 @@ describe('duplicate top-level names', () => {
         const p = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(a, 'a_2.txt')), item(path.join(b, 'a.txt'))])
         assert.deepEqual(p.names, ['a.txt', 'a_2.txt', 'a_3.txt'])
         const later = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(b, 'a.txt')), item(path.join(a, 'a_2.txt'))])
-        assert.deepEqual(later.names, ['a.txt', 'a_2.txt', 'a_2_2.txt'])
+        assert.deepEqual(later.names, ['a.txt', 'a_3.txt', 'a_2.txt'], 'the real a_2.txt keeps its name, though it comes later')
+    })
+
+    test('a real name keeps its own name against a generated one in any case', async () => {
+        const a = files({ 'notes.txt': '', 'NOTES_2.txt': '' })
+        const b = files({ 'notes.txt': '' })
+        const p = await preparePaste([item(path.join(a, 'notes.txt')), item(path.join(b, 'notes.txt')), item(path.join(a, 'NOTES_2.txt'))])
+        assert.deepEqual(p.names, ['notes.txt', 'notes_3.txt', 'NOTES_2.txt'])
     })
 
     test('names differing only in case are duplicates (a case-insensitive host would merge them); each keeps its spelling', async () => {

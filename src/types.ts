@@ -101,6 +101,8 @@ export interface PluginTab {
     session?: {
         middleware?: { unshift: (middleware: unknown) => void }
         getChildProcesses?: () => Promise<ChildProcessInfo[]>
+        /** The folder Tabby's own OSC processor read from the output ("~" expanded locally), once it read one. */
+        reportedCWD?: string | null
         /** Whether getWorkingDirectory() can answer (tomux: while its tmux connection is live). */
         supportsWorkingDirectory?: () => boolean
         /** The folder Tabby (or the plugin that made the session, such as tomux) knows for the tab. */

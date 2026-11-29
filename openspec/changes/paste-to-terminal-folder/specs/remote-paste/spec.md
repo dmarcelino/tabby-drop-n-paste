@@ -16,7 +16,7 @@ Each paste to the upload folder SHALL be stored in a new folder named `YYYYMMDD-
 - **THEN** it arrives as `.tabby-drop-n-paste_2` and the paste folder's marker stays in place
 
 ### Requirement: Duplicate names within one paste
-When two pasted items have the same name (copied from different folders), the later one SHALL be stored with `_2` (then `_3`, ...) inserted before its extension, so no pasted item overwrites another and no space or parenthesis is added to a name. The extension is the part from the last dot, unless that dot starts the name; a name without one gets the suffix at its end. Names SHALL be compared ignoring case and Unicode normalisation, since the host's file system may be case-insensitive (macOS); each item SHALL keep its own spelling. A name that already ends in `_<number>` SHALL get the suffix added like any other name, never have that number changed.
+When two pasted items have the same name (copied from different folders), the later one SHALL be stored with `_2` (then `_3`, ...) inserted before its extension, so no pasted item overwrites another and no space or parenthesis is added to a name. The extension is the part from the last dot, unless that dot starts the name; a name without one gets the suffix at its end. Names SHALL be compared ignoring case and Unicode normalisation, since the host's file system may be case-insensitive (macOS); each item SHALL keep its own spelling. A name that already ends in `_<number>` SHALL get the suffix added like any other name, never have that number changed. A generated name SHALL NOT take the name of another pasted item, even a later one.
 
 #### Scenario: Same name from two folders
 - **WHEN** the user pastes `a/notes.txt` and `b/notes.txt` together
@@ -33,6 +33,10 @@ When two pasted items have the same name (copied from different folders), the la
 #### Scenario: Name already ending in a number
 - **WHEN** the user pastes `a/report_2.pdf` and `b/report_2.pdf` together
 - **THEN** the paste contains `report_2.pdf` and `report_2_2.pdf`
+
+#### Scenario: A real name that a suffix would produce
+- **WHEN** the user pastes `a/notes.txt`, `b/notes.txt` and `a/notes_2.txt` together
+- **THEN** the paste contains `notes.txt`, `notes_3.txt` and `notes_2.txt`, the real `notes_2.txt` keeping its name
 
 #### Scenario: Typed duplicate path at a shell prompt
 - **WHEN** the user pastes `a/notes.txt` and `b/notes.txt` at a shell prompt with bracketed paste enabled and presses Enter after a command such as `cat`

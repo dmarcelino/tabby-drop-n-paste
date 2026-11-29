@@ -98,10 +98,23 @@ test('copies into the terminal\'s current folder and returns it with each item\'
     const folder = tempDir()
     fs.writeFileSync(path.join(folder, 'notes.txt'), 'old')
     const reply = await uploadViaSystemSsh(target, await archiveOf({ 'notes.txt': 'new', 'src/a.ts': 'a' }), { target: folder, cleanupDays: 7 }, FAKE_SSH)
-    assert.equal(reply.folder, fs.realpathSync(folder))
+    assert.equal(reply.folder, folder, 'as the shell sees it (pwd), symbolic links not resolved')
     assert.equal(reply.fallback, undefined)
     assert.deepEqual([...reply.finals].sort(), [['notes.txt', 'notes_2.txt'], ['src', 'src']])
     assert.equal(fs.readFileSync(path.join(folder, 'src', 'a.ts'), 'utf8'), 'a')
+})
+
+test('a move that fails partway: the error names the items already in the terminal\'s current folder', { skip }, async () => {
+    const folder = tempDir()
+    const bin = tempDir()
+    // An mv that works once, then fails, as with a permission or I/O error on the second item.
+    fs.writeFileSync(path.join(bin, 'mv'), `#!/bin/sh\nif [ -e "${bin}/used" ]; then echo "mv: cannot move: Input/output error" >&2; exit 1; fi\n: > "${bin}/used"\nexec /bin/mv "$@"\n`, { mode: 0o755 })
+    process.env.FAKE_SSH_HOST_PATH = bin + path.delimiter + process.env.PATH
+    try {
+        await assert.rejects(uploadViaSystemSsh(target, await archiveOf({ 'a.txt': 'a', 'b.txt': 'b' }), { target: folder, cleanupDays: 7 }, FAKE_SSH),
+            { message: `mv: cannot move: Input/output error (already in ${folder}: a.txt)` })
+    } finally { delete process.env.FAKE_SSH_HOST_PATH }
+    assert.deepEqual(fs.readdirSync(folder), ['a.txt'], 'the staging folder is gone; the moved item stays')
 })
 
 test('falls back to the upload folder when the terminal\'s current folder is gone, and says why', { skip }, async () => {

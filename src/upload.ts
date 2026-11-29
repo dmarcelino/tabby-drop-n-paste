@@ -165,6 +165,20 @@ export function parseReply (out: string, token: string): UploadReply | null {
     return null
 }
 
+/**
+ * An upload that failed after some items were moved into the terminal's current folder: the error
+ * says which (from the "item" lines that came), as those items stay there. The others were removed
+ * with the staging folder. Unchanged when none came, or when the upload went to the upload folder.
+ */
+function withMovedItems (e: unknown, out: string, token: string, target: string): unknown {
+    if (!target || !(e instanceof Error) || new RegExp(`^fallback ${token} `, 'm').test(out)) { return e }
+    const moved = [...out.matchAll(new RegExp(`^item ${token} [^/\n]*/([^\r\n]*)`, 'gm'))].map(m => m[1])
+    if (!moved.length) { return e }
+    const list = moved.length > 3 ? `${moved.slice(0, 3).join(', ')} and ${moved.length - 3} more` : moved.join(', ')
+    e.message += ` (already in ${target}: ${list})`
+    return e
+}
+
 /** Host output without the script's own lines (start, item, fallback, ok), as shown in an error. */
 const withoutReplies = (out: string): string => out.replace(/^(start [0-9a-f]+\r?|(?:item|fallback|ok) [0-9a-f]+ .*)(\n|$)/gm, '').trim()
 
@@ -197,6 +211,7 @@ export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive,
     let ch: SshChannel | undefined
     let stream: Readable | undefined
     const subs: Unsubscribable[] = []
+    const failed = (e: unknown) => withMovedItems(e, Buffer.concat(stdout).toString(), token, options.target)
     try {
         const channel: SshChannel = await timed(ssh.openSessionChannel().then(c => ssh.activateChannel(c)))
         ch = channel
@@ -237,6 +252,8 @@ export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive,
         }
         if (reply.value === null) { await timed(done) }
         if (reply.value !== null && !closed) { channel.close().catch(() => {}) }
+    } catch (e) {
+        throw failed(e)
     } finally {
         clearTimeout(timer)
         stream?.destroy()
@@ -246,10 +263,10 @@ export async function uploadViaBuiltinSsh (ssh: SshConnection, archive: Archive,
     }
     if (reply.value !== null) { return reply.value }
     const text = withoutReplies(Buffer.concat(out).toString())
-    if (text) { throw new Error(text) }
+    if (text) { throw failed(new Error(text)) }
     // Silent close after the script started: the host was running it; its reply was lost on the way.
     const started = new RegExp(`^start ${token}\r?$`, 'm').test(Buffer.concat(stdout).toString())
-    throw new Error(started ? 'the host\'s reply was lost; the upload may have reached the host' : 'no output from host (is `sh` available?)')
+    throw failed(new Error(started ? 'the host\'s reply was lost; the upload may have reached the host' : 'no output from host (is `sh` available?)'))
 }
 
 /** Upload with a separate, non-interactive `ssh` that reuses the user's own options and ~/.ssh/config (ProxyJump, keys, ControlMaster). */
@@ -265,7 +282,8 @@ export function uploadViaSystemSsh (target: SshTarget, archive: Archive, options
         let err = ''
         let settled = false
         const finish = <T>(fn: (v: T) => void, v: T) => { if (!settled) { settled = true; clearTimeout(timer); stream.destroy(); fn(v) } }
-        const timer = setTimeout(() => { try { child.kill() } catch { /* ignore */ } finish(reject, new Error('timeout')) }, 20000 + archive.bytes / 50)
+        const fail = (e: unknown) => finish(reject, withMovedItems(e, out, token, options.target))
+        const timer = setTimeout(() => { try { child.kill() } catch { /* ignore */ } fail(new Error('timeout')) }, 20000 + archive.bytes / 50)
         child.stdout.setEncoding('utf8') // decodes characters split across chunks
         child.stderr.setEncoding('utf8')
         // Completes on the reply; ssh then exits on its own once the host script ends, or is
@@ -281,15 +299,15 @@ export function uploadViaSystemSsh (target: SshTarget, archive: Archive, options
             child.once('close', () => clearTimeout(stop))
         })
         child.stderr.on('data', d => { err += d })
-        child.on('error', e => finish(reject, e))
+        child.on('error', e => fail(e))
         child.on('close', code => {
             const reply = parseReply(out, token)
             if (reply !== null) { finish(resolve, reply) } else {
                 const why = (err || withoutReplies(out)).trim().split('\n').filter(Boolean).slice(-2).join(' ')
-                finish(reject, new Error((why || `ssh exited with ${code}`) + (/permission denied|password|passphrase/i.test(why) ? ' (needs key/agent or ControlMaster: the upload ssh runs non-interactively)' : '')))
+                fail(new Error((why || `ssh exited with ${code}`) + (/permission denied|password|passphrase/i.test(why) ? ' (needs key/agent or ControlMaster: the upload ssh runs non-interactively)' : '')))
             }
         })
-        stream.on('error', e => { try { child.kill() } catch { /* ignore */ } finish(reject, e) })
+        stream.on('error', e => { try { child.kill() } catch { /* ignore */ } fail(e) })
         child.stdin.on('error', () => {}) // EPIPE when the host exits before reading everything (e.g. no tar)
         stream.pipe(child.stdin)
     })

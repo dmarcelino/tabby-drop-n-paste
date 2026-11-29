@@ -84,7 +84,7 @@ The terminal's current folder SHALL be unknown until a report arrives, and SHALL
 - **THEN** the terminal's current folder is unknown until the new shell reports one
 
 ### Requirement: With no report, a tab with its own SSH connection asks its session
-When an upload goes over the tab's own SSH connection and no report has arrived since the session started, the system SHALL use the folder the tab's session gives through Tabby's `getWorkingDirectory()`, provided the session says it can answer (`supportsWorkingDirectory()`), it answers within 2 seconds, and the answer passes the checks of "Unusable reports are ignored". Otherwise the folder SHALL be unknown. A report from the shell SHALL take precedence. The session SHALL NOT be asked in a local tab.
+When an upload goes over the tab's own SSH connection and no report has arrived since the session started, the system SHALL use the folder the tab's session gives through Tabby's `getWorkingDirectory()`, provided the session says it can answer (`supportsWorkingDirectory()`), Tabby has not read a report itself (its value expands `~` with the local home folder), it answers within 2 seconds, and the answer passes the checks of "Unusable reports are ignored". Otherwise the folder SHALL be unknown. A report from the shell SHALL take precedence. The session SHALL NOT be asked in a local tab.
 
 #### Scenario: tomux tab with no line on the server
 - **WHEN** a tomux tab's pane is in `/home/u/proj` on the server and its shell does not report its folder
@@ -101,3 +101,7 @@ When an upload goes over the tab's own SSH connection and no report has arrived 
 #### Scenario: Local tab
 - **WHEN** a local tab runs `ssh myhost`, no report has arrived, and Tabby's session would answer the local shell's folder
 - **THEN** the terminal's current folder is unknown for uploads to `myhost`
+
+#### Scenario: Tabby's own SSH session
+- **WHEN** a built-in SSH tab's first prompt reported `~/proj` before the plugin was attached, and Tabby's session would answer `/Users/me/proj`
+- **THEN** the terminal's current folder is unknown

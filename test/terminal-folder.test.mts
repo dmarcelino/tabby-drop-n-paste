@@ -375,6 +375,16 @@ describe('With no report, a tab with its own SSH connection asks its session (to
         assert.equal(asked(), 0)
     })
 
+    test('Tabby\'s own SSH session is not asked: its folder is the report Tabby read, with "~" made local', async () => {
+        const tab = new FakeTab({ ssh: new FakeSshConnection() })
+        const s = tab.session! as typeof tab.session & { reportedCWD?: string }
+        s.reportedCWD = '/Users/me/proj' // Tabby expanded "~/proj" with this computer's home folder
+        s.supportsWorkingDirectory = () => !!s.reportedCWD
+        s.getWorkingDirectory = async () => s.reportedCWD ?? null
+        session(tab)
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
     test('a session that cannot answer now (tomux disconnected) is not asked', async () => {
         const { tab, asked } = tomuxTab(async () => '/home/u/pane', false)
         assert.equal(await folderFor(tab, BUILTIN), null)
