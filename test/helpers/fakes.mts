@@ -191,6 +191,8 @@ export interface FakeTabOptions {
 export interface FakeSession {
     middleware: unknown[]
     getChildProcesses?: () => Promise<ChildProcessInfo[]>
+    supportsWorkingDirectory?: () => boolean
+    getWorkingDirectory?: () => Promise<string | null>
 }
 
 /**
@@ -418,12 +420,20 @@ export function skipHostSleep (): string {
     return pathWithSleep
 }
 
-/** The upload token in a remote command (`sh -c '<REMOTE_SH>' sh <token> [<upload path>]`), or undefined. */
+/** The upload token in a remote command (`sh -c '<REMOTE_SH>' sh <token> <days> <target> <upload path>`), or undefined. */
 export const tokenOf = (cmd: string): string | undefined => /^sh -c '[^']*' sh ([0-9a-f]+)(?: |$)/.exec(cmd)?.[1]
 
-/** An upload's remote command: exactly remoteCommand(<its token>, uploadPath), the token being 32 hex characters. */
-export function assertRemoteCommand (cmd: string, remoteCommand: (token: string, uploadPath?: string) => string, uploadPath = ''): void {
+/**
+ * An upload's remote command: exactly remoteCommand(<its token>, cleanupDays, target, uploadPath), the
+ * token being 32 hex characters. By default: 7 days, to the upload folder.
+ */
+export function assertRemoteCommand (
+    cmd: string,
+    remoteCommand: (token: string, cleanupDays: number, target: string, uploadPath: string) => string,
+    uploadPath = '',
+    { cleanupDays = 7, target = '' }: { cleanupDays?: number, target?: string } = {},
+): void {
     const token = tokenOf(cmd)
     assert.match(token ?? '', /^[0-9a-f]{32}$/, `no upload token in the remote command: ${cmd}`)
-    assert.equal(cmd, remoteCommand(token!, uploadPath))
+    assert.equal(cmd, remoteCommand(token!, cleanupDays, target, uploadPath))
 }

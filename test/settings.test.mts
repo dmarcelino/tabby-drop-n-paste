@@ -10,9 +10,11 @@ afterEach(() => useConfig(null))
 
 const withStore = (dropNPaste: unknown) => useConfig({ store: { dropNPaste } as never })
 
+const DEFAULTS = { uploadPath: '', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: 7 }
+
 test('no config: the defaults', () => {
     useConfig(null)
-    assert.deepEqual(currentSettings(), { uploadPath: '', dragAndDrop: true })
+    assert.deepEqual(currentSettings(), DEFAULTS)
 })
 
 test('the default upload directory is the one on the host', () => {
@@ -21,9 +23,14 @@ test('the default upload directory is the one on the host', () => {
 
 test('a config without the dropNPaste key: the defaults', () => {
     useConfig({ store: {} })
-    assert.deepEqual(currentSettings(), { uploadPath: '', dragAndDrop: true })
+    assert.deepEqual(currentSettings(), DEFAULTS)
     useConfig({ store: null })
-    assert.deepEqual(currentSettings(), { uploadPath: '', dragAndDrop: true })
+    assert.deepEqual(currentSettings(), DEFAULTS)
+})
+
+test('the stored defaults (cleanupDays null): the defaults', () => {
+    withStore({ uploadPath: '', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: null })
+    assert.deepEqual(currentSettings(), DEFAULTS)
 })
 
 test('the upload path is trimmed', () => {
@@ -43,20 +50,61 @@ test('a non-string upload path is no upload path', () => {
     }
 })
 
-test('drag and drop is off only when exactly false', () => {
-    withStore({ dragAndDrop: false })
-    assert.equal(currentSettings().dragAndDrop, false)
-    for (const dragAndDrop of [true, undefined, null, 0, '']) {
+test('the paste target is the stored one when known', () => {
+    for (const pasteTarget of ['upload-folder', 'terminal-folder']) {
+        withStore({ pasteTarget })
+        assert.equal(currentSettings().pasteTarget, pasteTarget)
+    }
+})
+
+test('the drop target is the stored one when known, Off included', () => {
+    for (const dropTarget of ['upload-folder', 'terminal-folder', 'off']) {
+        withStore({ dropTarget })
+        assert.equal(currentSettings().dropTarget, dropTarget)
+    }
+})
+
+test('unknown target values fall back to the upload folder', () => {
+    for (const value of [undefined, null, '', 'Terminal-Folder', 'cwd', 42, true, {}]) {
+        withStore({ pasteTarget: value, dropTarget: value })
+        assert.equal(currentSettings().pasteTarget, 'upload-folder', JSON.stringify(value))
+        assert.equal(currentSettings().dropTarget, 'upload-folder', JSON.stringify(value))
+    }
+})
+
+test('Off is not a paste target: it is ignored', () => {
+    withStore({ pasteTarget: 'off' })
+    assert.equal(currentSettings().pasteTarget, 'upload-folder')
+})
+
+test('cleanup days: out of range counts as 0 or 365, a fraction is rounded up, not a number is 7', () => {
+    const cases: [unknown, number][] = [
+        [null, 7], [undefined, 7], ['', 7], ['  ', 7],
+        ['30', 30], [' 30 ', 30], [30, 30], [0, 0], ['0', 0], [1, 1], [365, 365],
+        [-3, 0], ['-3', 0], [1000, 365], ['1000', 365], [366, 365], [400, 365],
+        [2.5, 3], ['2.5', 3], [0.2, 1], [364.1, 365], [-0.5, 0],
+        ['abc', 7], ['3e1', 7], ['0x1f', 7], [NaN, 7], [Infinity, 7], [true, 7], [{}, 7], [[30], 7],
+    ]
+    for (const [cleanupDays, expected] of cases) {
+        withStore({ cleanupDays })
+        assert.equal(currentSettings().cleanupDays, expected, JSON.stringify(cleanupDays))
+    }
+})
+
+test('a leftover dragAndDrop key changes nothing', () => {
+    for (const dragAndDrop of [false, true]) {
         withStore({ dragAndDrop })
-        assert.equal(currentSettings().dragAndDrop, true, JSON.stringify(dragAndDrop))
+        assert.deepEqual(currentSettings(), DEFAULTS)
     }
 })
 
 test('reads the config on every call, so changes apply at once', () => {
-    const store = { dropNPaste: { uploadPath: '/a', dragAndDrop: true } }
+    const store = { dropNPaste: { uploadPath: '/a', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: null as unknown } }
     useConfig({ store })
     assert.equal(currentSettings().uploadPath, '/a')
     store.dropNPaste.uploadPath = '/b'
-    store.dropNPaste.dragAndDrop = false
-    assert.deepEqual(currentSettings(), { uploadPath: '/b', dragAndDrop: false })
+    store.dropNPaste.pasteTarget = 'terminal-folder'
+    store.dropNPaste.dropTarget = 'off'
+    store.dropNPaste.cleanupDays = '30'
+    assert.deepEqual(currentSettings(), { uploadPath: '/b', pasteTarget: 'terminal-folder', dropTarget: 'off', cleanupDays: 30 })
 })

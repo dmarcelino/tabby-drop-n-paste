@@ -47,7 +47,7 @@ test('builtin SSH: names arrive exactly and only through the archive', { skip },
     const cwd = process.cwd()
     const before = fs.readdirSync(cwd)
     const conn = new FakeSshConnection('sh')
-    const folder = await (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload((await nastyPaste()).archive)
+    const { folder } = await (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload((await nastyPaste()).archive, { target: '', cleanupDays: 7 })
     assert.equal(conn.channels[0].execs.length, 1)
     assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, dir)
     assertUnpacked(folder, dir)
@@ -60,9 +60,21 @@ test('system ssh: names arrive exactly and only through the archive', { skip }, 
     useConfig({ store: { dropNPaste: { uploadPath: dir } } })
     process.env.FAKE_SSH_LOG = log
     fs.chmodSync(FAKE_SSH, 0o755)
-    const folder = await uploadViaSystemSsh({ prefix: [], dest: 'h' }, (await nastyPaste()).archive, FAKE_SSH)
+    const { folder } = await uploadViaSystemSsh({ prefix: [], dest: 'h' }, (await nastyPaste()).archive, { target: '', cleanupDays: 7 }, FAKE_SSH)
     const { args } = JSON.parse(fs.readFileSync(log, 'utf8')) as { args: string[] }
     for (const n of NASTY) { assert.ok(!args.some(a => a.includes(n)), `${n} in ssh argv`) }
     assertRemoteCommand(args[args.length - 1], remoteCommand, dir)
     assertUnpacked(folder, dir)
+})
+
+test('builtin SSH, terminal\'s current folder: names arrive exactly and only through the archive', { skip }, async () => {
+    const target = tempDir()
+    const cwd = process.cwd()
+    const before = fs.readdirSync(cwd)
+    const conn = new FakeSshConnection('sh')
+    const reply = await (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload((await nastyPaste()).archive, { target, cleanupDays: 7 })
+    for (const n of NASTY) { assert.ok(!conn.channels[0].execs[0].includes(n)) }
+    assert.deepEqual([...reply.finals], [['payload', 'payload']])
+    assertUnpacked(reply.folder, target)
+    assert.deepEqual(fs.readdirSync(cwd), before)
 })

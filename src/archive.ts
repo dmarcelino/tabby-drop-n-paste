@@ -20,27 +20,34 @@ export class LimitError extends Error {}
 export const PASTE_MARKER = '.tabby-drop-n-paste'
 
 /**
- * Keeps every top-level name unique: `notes.txt`, `notes (2).txt`, `notes (3).txt`, `Makefile (2)`, ...
+ * Keeps every top-level name unique: `notes.txt`, `notes_2.txt`, `notes_3.txt`, `Makefile_2`, `.env_2`,
+ * `archive.tar_2.gz`, ... The suffix adds no space or parenthesis, so a typed path stays one shell word.
  * Names are compared ignoring case and Unicode normalisation, as a case-insensitive host file system
- * (macOS) would: `Notes.txt` then `notes.txt` gives `notes (2).txt`. Each keeps its own spelling.
- * PASTE_MARKER counts as taken, so a pasted item never replaces the paste folder's marker.
+ * (macOS) would: `Notes.txt` then `notes.txt` gives `notes_2.txt`. Each keeps its own spelling.
+ * The first item with a name keeps it, and a generated name never takes the name of another item,
+ * even a later one: `notes.txt`, `notes.txt`, `notes_2.txt` gives `notes.txt`, `notes_3.txt`,
+ * `notes_2.txt`. PASTE_MARKER counts as taken, so a pasted item never replaces the paste folder's
+ * marker: it becomes `.tabby-drop-n-paste_2`. REMOTE_SH (upload.ts) uses the same rule for names
+ * already taken in the terminal's current folder.
  */
 export function uniqueNames (names: string[]): string[] {
     const key = (name: string) => name.normalize('NFC').toLowerCase()
-    const used = new Set<string>([key(PASTE_MARKER)])
+    const taken = new Set<string>([key(PASTE_MARKER), ...names.map(key)]) // every item's own name is reserved
+    const kept = new Set<string>([key(PASTE_MARKER)])
     return names.map(original => {
+        if (!kept.has(key(original))) { kept.add(key(original)); return original }
         const ext = path.posix.extname(original)
         const stem = original.slice(0, original.length - ext.length)
         let name = original
-        for (let i = 2; used.has(key(name)); i++) { name = `${stem} (${i})${ext}` }
-        used.add(key(name))
+        for (let i = 2; taken.has(key(name)); i++) { name = `${stem}_${i}${ext}` }
+        taken.add(key(name))
         return name
     })
 }
 
 /**
- * Top-level names are typed into the terminal, raw when the app enabled bracketed paste (as shells
- * do too). So each character that could act on its own there becomes '_':
+ * Top-level names are typed into the terminal (backslash-escaped in a bracketed paste, quoted
+ * otherwise: see paste.ts). Each character that could still act on its own there becomes '_':
  *   - control characters (C0, DEL, C1): could end a bracketed paste early and inject keystrokes;
  *   - shell syntax ($ ` ; | & < > ( ) ' " \ !): could run commands, redirect or break quoting once
  *     the path is part of a command line and the user presses Enter.

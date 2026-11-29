@@ -18,9 +18,9 @@ const providersOf = (token: unknown): NgProvider[] => ngConfig.providers.filter(
 
 test('exports stay stable', () => {
     assert.deepEqual(Object.keys(plugin).sort(), [
-        'DEFAULT_UPLOAD_DIR', 'DropNPasteMiddleware', 'LimitError', 'REMOTE_SH', 'blobName', 'clipboardFilePaths', 'collectItems',
-        'currentSettings', 'default', 'droppedItems', 'findLocalSsh', 'parseSshCommand', 'pasteItems', 'preparePaste', 'remoteCommand', 'resolveTransport',
-        'tokenizeCommandLine', 'uploadViaSystemSsh', 'useConfig',
+        'DEFAULT_UPLOAD_DIR', 'DropNPasteMiddleware', 'LimitError', 'REMOTE_SH', 'TMUX_FOLDER_SH', 'blobName', 'cachedSshLookup', 'clipboardFilePaths', 'collectItems',
+        'currentSettings', 'default', 'droppedItems', 'findLocalSsh', 'folderFor', 'parseSshCommand', 'pasteItems', 'preparePaste', 'remoteCommand', 'resolveTransport',
+        'tmuxFolder', 'tokenizeCommandLine', 'uploadViaSystemSsh', 'useConfig',
     ])
     assert.equal(typeof plugin.default, 'function')
 })
@@ -37,19 +37,19 @@ test('registers one TerminalDecorator, one ConfigProvider and one SettingsTabPro
 test('the decorator factory is given ConfigService and hands it to the settings', () => {
     const [provider] = providersOf(tabbyTerminal.TerminalDecorator)
     assert.deepEqual(provider.deps, [tabbyCore.ConfigService])
-    const injected = { store: { dropNPaste: { uploadPath: '/from/angular', dragAndDrop: false } } }
+    const injected = { store: { dropNPaste: { uploadPath: '/from/angular', pasteTarget: 'terminal-folder', dropTarget: 'off', cleanupDays: 30 } } }
     try {
         assert.ok(provider.useFactory!(injected) instanceof tabbyTerminal.TerminalDecorator)
-        assert.deepEqual(plugin.currentSettings(), { uploadPath: '/from/angular', dragAndDrop: false })
+        assert.deepEqual(plugin.currentSettings(), { uploadPath: '/from/angular', pasteTarget: 'terminal-folder', dropTarget: 'off', cleanupDays: 30 })
     } finally { createDecorator() } // back to the shared test config
-    assert.deepEqual(plugin.currentSettings(), { uploadPath: '', dragAndDrop: true })
+    assert.deepEqual(plugin.currentSettings(), { uploadPath: '', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: 7 })
 })
 
-test('config defaults: no upload path, drag and drop on', () => {
+test('config defaults: no upload path, pastes and drops to the upload folder, no cleanup age (7 days applies)', () => {
     const [provider] = providersOf(tabbyCore.ConfigProvider)
     const instance = new provider.useClass!() as { defaults: unknown }
     assert.ok(instance instanceof tabbyCore.ConfigProvider)
-    assert.deepEqual(instance.defaults, { dropNPaste: { uploadPath: '', dragAndDrop: true } })
+    assert.deepEqual(instance.defaults, { dropNPaste: { uploadPath: '', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: null } })
 })
 
 test('the Settings sidebar entry is "Drop & Paste" and shows the settings component', () => {
@@ -66,11 +66,11 @@ test('the module imports CommonModule, FormsModule and Tabby\'s core module (for
 
 test('the default upload directory is the one REMOTE_SH falls back to', () => {
     assert.ok(plugin.DEFAULT_UPLOAD_DIR.startsWith('~/'))
-    assert.ok(plugin.REMOTE_SH.includes(`d="\${2:-$HOME/${plugin.DEFAULT_UPLOAD_DIR.slice(2)}}"`))
+    assert.ok(plugin.REMOTE_SH.includes(`d="\${4:-$HOME/${plugin.DEFAULT_UPLOAD_DIR.slice(2)}}"`))
 })
 
 test('a fresh config gives the defaults', () => {
-    assert.deepEqual(config.store.dropNPaste, { uploadPath: '', dragAndDrop: true })
+    assert.deepEqual(config.store.dropNPaste, { uploadPath: '', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: null })
 })
 
 test('logs the version from package.json on load, in the home directory', () => {

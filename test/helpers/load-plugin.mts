@@ -14,7 +14,7 @@ export type Plugin = typeof PluginApi
 export interface NgProvider { provide: unknown, multi: boolean, useFactory?: (...deps: unknown[]) => DropNPasteDecorator, useClass?: new () => unknown, deps?: unknown[] }
 
 /** The ConfigService Angular injects, as far as the plugin uses it: `store.dropNPaste`, and save(). */
-export interface FakeConfig { store: { dropNPaste: { uploadPath: unknown, dragAndDrop: unknown } }, saves: number, save: () => Promise<void> }
+export interface FakeConfig { store: { dropNPaste: { uploadPath: unknown, pasteTarget: unknown, dropTarget: unknown, cleanupDays: unknown } }, saves: number, save: () => Promise<void> }
 export interface StubTerminalDecorator { subscriptions: unknown[] }
 export interface StubTabbyTerminal { TerminalDecorator: new () => StubTerminalDecorator, SessionMiddleware: new () => unknown }
 export interface RecordingSubject { values: unknown[] }
@@ -84,7 +84,7 @@ export function loadPlugin (): Loaded {
     const plugin = require(BUNDLE) as Plugin
     const ngConfig = angular.modules[0]
     const config: FakeConfig = {
-        store: { dropNPaste: { uploadPath: '', dragAndDrop: true } },
+        store: { dropNPaste: { uploadPath: '', pasteTarget: 'upload-folder', dropTarget: 'upload-folder', cleanupDays: null } },
         saves: 0,
         save () { this.saves++; return Promise.resolve() },
     }

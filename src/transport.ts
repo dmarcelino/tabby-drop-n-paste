@@ -6,10 +6,10 @@ import type { PluginTab, Transport } from './types'
 export async function resolveTransport (tab: PluginTab): Promise<Transport | null> {
     if (tab.sshSession) {
         const ssh = tab.sshSession.ssh
-        if (ssh && typeof ssh.openSessionChannel === 'function') { return { kind: 'tabby-ssh', upload: item => uploadViaBuiltinSsh(ssh, item) } }
+        if (ssh && typeof ssh.openSessionChannel === 'function') { return { kind: 'tabby-ssh', upload: (archive, options) => uploadViaBuiltinSsh(ssh, archive, options) } }
         return { kind: 'tabby-ssh', upload: async () => { throw new Error('SSH session not ready') } }
     }
     const target = await findLocalSsh(tab)
-    if (target) { return { kind: 'system-ssh', target, upload: item => uploadViaSystemSsh(target, item) } }
+    if (target) { return { kind: 'system-ssh', target, upload: (archive, options) => uploadViaSystemSsh(target, archive, options) } }
     return null
 }
