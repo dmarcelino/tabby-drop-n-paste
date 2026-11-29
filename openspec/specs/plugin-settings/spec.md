@@ -7,11 +7,11 @@ Lets users configure the plugin from Tabby's Settings, where the upload director
 ## Requirements
 
 ### Requirement: Settings page in Tabby's Settings
-The system SHALL add a **Drop & Paste** entry to the sidebar of Tabby's Settings tab. Selecting it SHALL show a page titled **Drop & Paste** with these settings, in this order: **Pasted files go to**, **Dropped files go to**, **Upload folder on the server**, and **Delete uploads after** a number of days. Every label SHALL say "server", not "host". Each setting SHALL be saved as soon as it changes, SHALL survive a restart, and SHALL apply to the next paste, drag or drop in every tab, including tabs that are already open, with no restart.
+The system SHALL add a **Drop & Paste** entry to the sidebar of Tabby's Settings tab. Selecting it SHALL show a page titled **Drop & Paste** with these settings, in this order: **Upload folder on the server**, **Pasted files go to**, **Dropped files go to**, and **Delete uploads after** a number of days. Every label SHALL say "server", not "host". Each setting SHALL be saved as soon as it changes, SHALL survive a restart, and SHALL apply to the next paste, drag or drop in every tab, including tabs that are already open, with no restart.
 
 #### Scenario: Opening the page
 - **WHEN** the user opens Tabby's Settings and selects **Drop & Paste** in the sidebar
-- **THEN** the page shows, from top to bottom, a **Pasted files go to** dropdown, a **Dropped files go to** dropdown, an **Upload folder on the server** text field and a **Delete uploads after** number field followed by the word **days**
+- **THEN** the page shows, from top to bottom, an **Upload folder on the server** text field, a **Pasted files go to** dropdown, a **Dropped files go to** dropdown and a **Delete uploads after** number field followed by the word **days**
 
 #### Scenario: Explanations under the fields
 - **WHEN** the user opens the page
@@ -52,14 +52,6 @@ When the user deletes all text from the upload path field, or leaves only spaces
 - **WHEN** the user replaces the upload path with three spaces
 - **THEN** no override applies and the next paste uses the default upload directory
 
-### Requirement: Shell setup hint links to the setup guide
-While the shell setup hint is shown, it SHALL keep its bash and zsh lines and SHALL also show a link labelled **Setup guide: other shells, tmux and troubleshooting**. Clicking the link SHALL open `https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/docs/terminal-folder-setup.md` in the system's default browser, not inside Tabby.
-
-#### Scenario: Opening the guide from Settings
-- **WHEN** **Pasted files go to** is set to **Terminal's current folder** and the user clicks **Setup guide: other shells, tmux and troubleshooting** in the hint
-- **THEN** the guide opens in the default browser
-- **AND** the hint still shows the bash line and the zsh line
-
 ### Requirement: Destination of pasted files
 The **Pasted files go to** dropdown SHALL offer **Upload folder** and **Terminal's current folder**, and SHALL be **Upload folder** by default.
 
@@ -90,29 +82,6 @@ The **Dropped files go to** dropdown SHALL offer **Upload folder**, **Terminal's
 - **WHEN** the user sets **Dropped files go to** to **Off** and restarts Tabby
 - **THEN** the dropdown still shows **Off**
 
-### Requirement: Shell setup hint
-While either dropdown is set to **Terminal's current folder**, the page SHALL show a hint under the dropdowns explaining that the shell on the server must report its folder for this to work, with the line to add to `~/.bashrc` for bash and the line to add to `~/.zshrc` for zsh, saying that the lines work inside tmux too with no tmux setting, that in tomux tabs they write nothing and tomux gives the folder, and that files go to the upload folder while the folder is unknown. Each report from the lines SHALL name the server first (`RemoteHost=<user>@<host>`, from the shell's own hostname), then its folder. Inside tmux, the lines SHALL report the folder only from the pane on screen (the active pane of the active window of an attached session, whose terminal is not in tmux's control mode), writing it straight to the terminal tmux draws on, so tmux keeps filtering all other output. In tmux's control mode, and with a tmux too old to tell, the lines SHALL write nothing. The lines SHALL keep the exit status of the last command for the prompt, SHALL print no error in a shell with `set -u`, and reading the startup file again SHALL NOT add their hook a second time. While neither dropdown is set to **Terminal's current folder**, the hint SHALL NOT be shown.
-
-#### Scenario: Hint appears
-- **WHEN** both dropdowns show **Upload folder** and the user sets **Dropped files go to** to **Terminal's current folder**
-- **THEN** the hint appears, with a bash line and a zsh line
-
-#### Scenario: Line inside tmux, pane on screen
-- **WHEN** the line is in the shell's startup file and the shell runs in the pane on screen of a tmux session on the server, and the user runs `cd /home/u/proj`
-- **THEN** the next prompt reports `/home/u/proj` to the terminal
-
-#### Scenario: Line inside tmux, pane not on screen
-- **WHEN** the shell runs in a tmux pane that is not on screen (another pane or window is active, or no terminal is attached), and a prompt is drawn there
-- **THEN** nothing is reported
-
-#### Scenario: Line in a tomux tab
-- **WHEN** the line is in the shell's startup file and the shell runs in a pane of a tmux session driven by tomux (control mode), and a prompt is drawn
-- **THEN** nothing is written, and tomux keeps working
-
-#### Scenario: Hint hidden
-- **WHEN** **Pasted files go to** shows **Upload folder** and **Dropped files go to** shows **Off**
-- **THEN** no hint is shown
-
 ### Requirement: Cleanup age setting
 The **Delete uploads after** field SHALL hold the number of days after which paste and drop folders in the upload folder are deleted. While it is empty it SHALL show `7` as placeholder text in a subdued color, and 7 days SHALL apply. `0` SHALL mean that nothing is ever deleted. A value below 0 SHALL count as 0 and a value above 365 SHALL count as 365. A fraction SHALL be rounded up to the next whole day. A value that is not a number SHALL be ignored and 7 days SHALL apply.
 
@@ -137,3 +106,30 @@ The **Delete uploads after** field SHALL hold the number of days after which pas
 #### Scenario: Fraction of a day
 - **WHEN** the user types `2.5` into the field
 - **THEN** 3 days apply
+
+### Requirement: Shell setup hint shows Tabby's wiki lines
+While either dropdown is set to **Terminal's current folder**, the page SHALL show a hint under the dropdowns. It SHALL say that the shell on the server must report its folder, give Tabby's wiki lines and files for bash and zsh verbatim, then say **Already have it? Nothing to do.**, and end with a link to Tabby's wiki page. It SHALL NOT mention tmux or tomux, and SHALL be hidden while neither dropdown is set to **Terminal's current folder**.
+
+#### Scenario: Hint appears
+- **WHEN** both dropdowns show **Upload folder** and the user sets **Dropped files go to** to **Terminal's current folder**
+- **THEN** the hint appears, with the bash line for `~/.bash_profile`, `export PS1="$PS1\[\e]1337;CurrentDir="'$(pwd)\a\]'`, the zsh line for `~/.zshrc`, `precmd () { echo -n "\x1b]1337;CurrentDir=$(pwd)\x07" }` and the sentence **Already have it? Nothing to do.**
+- **AND** the hint does not contain the words "tmux" or "tomux"
+
+#### Scenario: Opening Tabby's wiki page
+- **WHEN** the hint is shown and the user clicks its link
+- **THEN** `https://github.com/Eugeny/tabby/wiki/Shell-working-directory-reporting` opens in the system's default browser, not inside Tabby
+
+#### Scenario: Hint hidden
+- **WHEN** **Pasted files go to** shows **Upload folder** and **Dropped files go to** shows **Off**
+- **THEN** no hint is shown
+
+### Requirement: Upload folder field shows long paths
+The **Upload folder on the server** text field SHALL be on its own line below its title and explanation, and SHALL span the full width of the settings page, so a path as long as the page is wide is shown whole rather than cut off.
+
+#### Scenario: Long upload folder
+- **WHEN** the user types `/srv/projects/shared/team-uploads/tabby-drop-n-paste` into the field
+- **THEN** the whole path is visible in the field, with no part of it scrolled out of view
+
+#### Scenario: Default shown in full
+- **WHEN** the field is empty
+- **THEN** the placeholder `~/.cache/tabby-drop-n-paste` is shown whole
