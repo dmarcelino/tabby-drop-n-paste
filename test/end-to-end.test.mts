@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadPlugin, type RecordingSubject } from './helpers/load-plugin.mts'
-import { FakeClipboard, FakeDocument, FakeSshConnection, FakeTab, dragData, fakeFile, tempDir, waitFor } from './helpers/fakes.mts'
+import { FakeClipboard, FakeDocument, FakeSshConnection, FakeTab, dragData, fakeFile, skipHostSleep, tempDir, waitFor } from './helpers/fakes.mts'
 
 const { plugin, electron, createDecorator, config } = loadPlugin()
 const fakeDocument = new FakeDocument()
@@ -17,6 +17,7 @@ let uploads: string
 let src: string
 
 before(() => {
+    skipHostSleep()
     uploads = tempDir()
     config.store.dropNPaste.uploadPath = uploads
     src = tempDir()

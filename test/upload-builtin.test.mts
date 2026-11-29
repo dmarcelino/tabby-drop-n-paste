@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import { loadPlugin } from './helpers/load-plugin.mts'
-import { FakeChannel, FakeSshConnection, asTab, tempDir, tick, waitFor } from './helpers/fakes.mts'
+import { FakeChannel, FakeSshConnection, asTab, assertRemoteCommand, skipHostSleep, tempDir, tick, waitFor } from './helpers/fakes.mts'
 import type { Archive } from '../src/types.ts'
 
 const { resolveTransport, preparePaste, remoteCommand, useConfig } = loadPlugin().plugin
@@ -23,7 +23,7 @@ const streamLength = async (archive: Archive) => { let n = 0; for await (const c
 
 describe('against a real sh', { skip }, () => {
     let dir: string
-    before(() => { dir = tempDir(); useConfig({ store: { dropNPaste: { uploadPath: dir } } }) })
+    before(() => { dir = tempDir(); useConfig({ store: { dropNPaste: { uploadPath: dir } } }); skipHostSleep() })
 
     test('unpacks files and folders on the host and returns the paste folder', async () => {
         const bytes = Buffer.from('\x89PNG\r\n\x1a\n\x00\xff binary')
@@ -36,10 +36,14 @@ describe('against a real sh', { skip }, () => {
         assert.equal(fs.readFileSync(path.join(folder, 'src', 'lib', 'b.ts'), 'utf8'), 'b')
     })
 
-    test('runs exactly the remote command for the upload path from the settings', async () => {
+    test('runs exactly the remote command for the upload path from the settings, with a new token per upload', async () => {
         const conn = new FakeSshConnection('sh')
         await upload(conn, (await realArchive({ 'x.txt': 'x' })).archive)
-        assert.deepEqual(conn.channels[0].execs, [remoteCommand(dir)])
+        await upload(conn, (await realArchive({ 'y.txt': 'y' })).archive)
+        const [[a], [b]] = conn.channels.map(c => c.execs)
+        assertRemoteCommand(a, remoteCommand, dir)
+        assertRemoteCommand(b, remoteCommand, dir)
+        assert.notEqual(a, b)
     })
 
     test('streams in 32 KB chunks and the host gets every byte', async () => {
@@ -69,13 +73,50 @@ describe('against a real sh', { skip }, () => {
 })
 
 describe('host responses', () => {
-    test('parses the paste folder from "ok <folder>", ignoring other output', async () => {
-        const conn = new FakeSshConnection({ stdout: 'motd noise\nok /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
+    test('parses the paste folder from "ok <token> <folder>", ignoring other output', async () => {
+        const conn = new FakeSshConnection({ stdout: 'motd noise\nok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
         assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
     })
 
+    test('completes on the host\'s reply without waiting for the channel to close, then closes it', async () => {
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n', close: false })
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const tooLate = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('still waiting for the channel to close after 2 s')), 2000) })
+        try {
+            assert.equal(await Promise.race([upload(conn, raw(Buffer.from('x'))), tooLate]), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
+        } finally { clearTimeout(timer) }
+        assert.ok(conn.channels[0].closeCalled, 'the plugin closes the upload channel itself')
+    })
+
+    /** Rejects after 2 s: the upload must not wait for the channel to close. */
+    const within2s = async <T,>(p: Promise<T>): Promise<T> => {
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const tooLate = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('no result after 2 s')), 2000) })
+        try { return await Promise.race([p, tooLate]) } finally { clearTimeout(timer) }
+    }
+
+    test('completes on the reply even when stderr without a newline arrives just before it', async () => {
+        const conn = new FakeSshConnection({ close: false })
+        const p = upload(conn, raw(Buffer.from('x')))
+        await waitFor(() => conn.channels.length === 1 && conn.channels[0].eofCalled)
+        const ch = conn.channels[0]
+        ch.extendedData$.next([1, new Uint8Array(Buffer.from('tar: warning: ignoring unknown extended header keyword'))])
+        ch.data$.next(new Uint8Array(Buffer.from(`ok ${ch.token} /home/u/p\n`)))
+        assert.equal(await within2s(p), '/home/u/p')
+    })
+
+    test('completes when the reply arrives before EOF and ending the input then fails', async () => {
+        const ch = new FakeChannel({ close: false })
+        const write = ch.write.bind(ch)
+        // Like a tar that stops at the end-of-archive marker: the host replies before the plugin's EOF.
+        ch.write = async (chunk: Uint8Array) => { await write(chunk); ch.data$.next(new Uint8Array(Buffer.from(`ok ${ch.token} /home/u/p\n`))) }
+        ch.eof = async () => { ch.eofCalled = true; throw new Error('channel closing') }
+        const ssh = { openSessionChannel: async () => ({}), activateChannel: async () => ch }
+        assert.equal(await within2s(upload(ssh as unknown as FakeSshConnection, raw(Buffer.from('x')))), '/home/u/p')
+    })
+
     test('keeps spaces in the folder path', async () => {
-        const conn = new FakeSshConnection({ stdout: 'ok /home/me/My Pastes/20260101-120000-42\n' })
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /home/me/My Pastes/20260101-120000-42\n' })
         assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/me/My Pastes/20260101-120000-42')
     })
 
@@ -94,9 +135,21 @@ describe('host responses', () => {
         await assert.rejects(p, { message: 'mkdir: Permission denied' })
     })
 
-    test('fails with a hint when the host prints nothing', async () => {
-        const conn = new FakeSshConnection({})
-        await assert.rejects(upload(conn, raw(Buffer.from('x'))), /no output from host \(is `sh` available\?\)/)
+    test('accepts only the reply carrying this upload\'s token', async () => {
+        const other = 'ok 0123456789abcdef0123456789abcdef /home/u/.cache/tabby-drop-n-paste/20260101-110000-7\n'
+        // A leftover reply alone: its folder is not taken, and it does not show up in the error.
+        await assert.rejects(upload(new FakeSshConnection({ stdout: 'start {TOKEN}\n' + other }), raw(Buffer.from('x'))), { message: 'the host\'s reply was lost; the upload may have reached the host' })
+        // A leftover reply, then this upload's own.
+        const conn = new FakeSshConnection({ stdout: other + 'ok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
+        assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
+    })
+
+    test('reports a lost reply when the host started but its reply never came, and the sh hint when there was no output at all', async () => {
+        await assert.rejects(upload(new FakeSshConnection({ stdout: 'start {TOKEN}\n' }), raw(Buffer.from('x'))), { message: 'the host\'s reply was lost; the upload may have reached the host' })
+        // A small upload is fully sent before a silent host's close arrives: still the sh hint.
+        const silent = new FakeSshConnection({})
+        await assert.rejects(upload(silent, raw(Buffer.from('x'))), { message: 'no output from host (is `sh` available?)' })
+        assert.ok(silent.channels[0].eofCalled, 'the whole upload was sent')
     })
 
     test('stops sending when the host exits before reading, and reports its message', async () => {
@@ -135,7 +188,7 @@ describe('host responses', () => {
     })
 
     test('reports a failure to read local files', async () => {
-        const conn = new FakeSshConnection({ stdout: 'ok /x\n' })
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /x\n' })
         const failing: Archive = { bytes: 10, open: () => new Readable({ read () { this.destroy(new Error('EACCES: permission denied')) } }) }
         await assert.rejects(upload(conn, failing), /EACCES/)
         assert.ok(conn.channels[0].eofCalled, 'the host\'s stdin is ended so its tar exits')
@@ -168,7 +221,7 @@ describe('host responses', () => {
 
     test('times out when reading local files stalls, and ends the host\'s stdin', async (t) => {
         t.mock.timers.enable({ apis: ['setTimeout'] })
-        const conn = new FakeSshConnection({ stdout: 'ok /x\n' })
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /x\n' })
         let stream: Readable | undefined
         // Like a read from a stale network mount: no data, no end, no error.
         const stalled: Archive = { bytes: 1000, open: () => { stream = new Readable({ read () {} }); return stream } }
@@ -200,7 +253,7 @@ describe('host responses', () => {
 })
 
 describe('upload path from the settings', () => {
-    const okHost = () => new FakeSshConnection({ stdout: 'ok /x/20260101-120000-42\n' })
+    const okHost = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /x/20260101-120000-42\n' })
     const setPath = (uploadPath: unknown) => useConfig({ store: { dropNPaste: { uploadPath } } })
     afterEach(() => useConfig(null))
 
@@ -208,15 +261,17 @@ describe('upload path from the settings', () => {
         setPath('/data/my uploads')
         const conn = okHost()
         await upload(conn, raw(Buffer.from('x')))
-        assert.deepEqual(conn.channels[0].execs, [remoteCommand('/data/my uploads')])
-        assert.ok(conn.channels[0].execs[0].endsWith(" sh '/data/my uploads'"))
+        assert.equal(conn.channels[0].execs.length, 1)
+        assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '/data/my uploads')
+        assert.ok(conn.channels[0].execs[0].endsWith(" '/data/my uploads'"), 'quoted, after the token')
     })
 
-    test('the exec is the script alone when no upload path is set', async () => {
+    test('the exec is the script with the token alone when no upload path is set', async () => {
         setPath('   ')
         const conn = okHost()
         await upload(conn, raw(Buffer.from('x')))
-        assert.deepEqual(conn.channels[0].execs, [remoteCommand('')])
+        assert.equal(conn.channels[0].execs.length, 1)
+        assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '')
     })
 
     test('reads the setting at upload time, so a change applies to a transport resolved earlier', async () => {
@@ -224,7 +279,8 @@ describe('upload path from the settings', () => {
         const transport = (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!
         setPath('/later')
         await transport.upload(raw(Buffer.from('x')))
-        assert.deepEqual(conn.channels[0].execs, [remoteCommand('/later')])
+        assert.equal(conn.channels[0].execs.length, 1)
+        assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '/later')
     })
 
     for (const [label, bad, why] of [

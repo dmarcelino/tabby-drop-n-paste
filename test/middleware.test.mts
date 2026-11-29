@@ -7,7 +7,7 @@ import { FakeClipboard, FakeSshConnection, FakeTab, waitFor } from './helpers/fa
 const { DropNPasteMiddleware } = loadPlugin().plugin
 const CTRL_V = Buffer.from([0x16])
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
+const hostOk = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /remote/p\n' })
 
 function setup ({ clipboard = new FakeClipboard({ image: PNG }), tab = new FakeTab({ ssh: hostOk() }) } = {}) {
     const mw = new DropNPasteMiddleware(tab, () => clipboard)

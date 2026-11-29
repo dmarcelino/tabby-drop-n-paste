@@ -66,7 +66,7 @@ test('the module imports CommonModule, FormsModule and Tabby\'s core module (for
 
 test('the default upload directory is the one REMOTE_SH falls back to', () => {
     assert.ok(plugin.DEFAULT_UPLOAD_DIR.startsWith('~/'))
-    assert.ok(plugin.REMOTE_SH.includes(`d="\${1:-$HOME/${plugin.DEFAULT_UPLOAD_DIR.slice(2)}}"`))
+    assert.ok(plugin.REMOTE_SH.includes(`d="\${2:-$HOME/${plugin.DEFAULT_UPLOAD_DIR.slice(2)}}"`))
 })
 
 test('a fresh config gives the defaults', () => {

@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import {
-    FakeClipboard, FakeDocument, FakeElement, FakeSshConnection, FakeTab, dragData, fakeFile, installDragGlobals, tempDir, tick, waitFor,
+    FakeClipboard, FakeDocument, FakeElement, FakeSshConnection, FakeTab, dragData, fakeFile, installDragGlobals, skipHostSleep, tempDir, tick, waitFor,
     type FakeEvent, type FakeFile, type FakeTabOptions, type ScriptedHost,
 } from './helpers/fakes.mts'
 import type { ClipItem, PluginTab } from '../src/types.ts'
@@ -33,6 +33,7 @@ let uploads: string
 let sshLog: string
 
 before(() => {
+    skipHostSleep()
     src = tempDir()
     report = path.join(src, 'report.pdf')
     fs.writeFileSync(report, '%PDF-1.7')
@@ -53,7 +54,7 @@ before(() => {
     }
 })
 
-const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
+const hostOk = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /remote/p\n' })
 const sshTabRunning = (dest: string) => ({ childProcesses: [{ command: 'ssh', pid: 999999, arguments: [dest] }] })
 const plainLocal = { childProcesses: [{ command: 'zsh', pid: 1 }] }
 
@@ -61,7 +62,7 @@ const plainLocal = { childProcesses: [{ command: 'zsh', pid: 1 }] }
 class GatedSsh extends FakeSshConnection {
     open!: () => void
     gate = new Promise<void>(resolve => { this.open = resolve })
-    constructor (behaviour: ScriptedHost = { stdout: 'ok /remote/p\n' }) { super(behaviour) }
+    constructor (behaviour: ScriptedHost = { stdout: 'ok {TOKEN} /remote/p\n' }) { super(behaviour) }
     async openSessionChannel (): Promise<{ id: number }> { await this.gate; return super.openSessionChannel() }
 }
 

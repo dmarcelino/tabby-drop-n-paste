@@ -9,7 +9,7 @@ import { FakeClipboard, FakeSshConnection, FakeTab, tempDir, tick, waitFor, type
 const { plugin, electron, createDecorator } = loadPlugin()
 const { DropNPasteMiddleware } = plugin
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
-const hostOk = () => new FakeSshConnection({ stdout: 'ok /remote/p\n' })
+const hostOk = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /remote/p\n' })
 type TabbyTab = Parameters<ReturnType<typeof createDecorator>['attach']>[0]
 const attach = (tab: FakeTab, decorator = createDecorator()) => { decorator.attach(tab as unknown as TabbyTab); return decorator }
 

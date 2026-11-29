@@ -45,6 +45,7 @@ export interface SshChannel {
     requestExec: (command: string) => Promise<unknown>
     write: (data: Uint8Array) => Promise<unknown>
     eof: () => Promise<unknown>
+    close: () => Promise<unknown>
 }
 
 /** Tabby's SSH client (`tab.sshSession.ssh`). */

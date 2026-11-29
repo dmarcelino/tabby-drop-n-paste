@@ -1,4 +1,5 @@
 // Test doubles for Tabby, Electron's clipboard, SSH channels and the DOM.
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -98,6 +99,7 @@ export class FakeClipboard implements ClipboardLike {
  * What a scripted channel does after EOF: emit this output, then close (unless close === false).
  * With exitOnExec, it does so right after the exec request, before reading anything (like a host
  * without tar); writes after that are refused, as a closed SSH channel would.
+ * `{TOKEN}` in stdout is replaced with the upload's token (the first argument of the script in the exec command).
  */
 export interface ScriptedHost { stdout?: string, stderr?: string, close?: boolean, exitOnExec?: boolean }
 
@@ -128,14 +130,16 @@ export class FakeChannel implements SshChannel {
     execs: string[] = []
     writes: Buffer[] = []
     eofCalled = false
+    closeCalled = false
     closed = false
+    token = ''
     child?: ChildProcessWithoutNullStreams
 
     constructor (behaviour: 'sh' | ScriptedHost) { this.behaviour = behaviour }
 
     private respond (b: ScriptedHost): void {
         setImmediate(() => {
-            if (b.stdout) { this.data$.next(new Uint8Array(Buffer.from(b.stdout))) }
+            if (b.stdout) { this.data$.next(new Uint8Array(Buffer.from(b.stdout.replaceAll('{TOKEN}', this.token)))) }
             if (b.stderr) { this.extendedData$.next([1, new Uint8Array(Buffer.from(b.stderr))]) }
             if (b.close !== false) { this.closed = true; this.closed$.next(undefined); this.closed$.complete() }
         })
@@ -143,6 +147,7 @@ export class FakeChannel implements SshChannel {
 
     async requestExec (cmd: string): Promise<void> {
         this.execs.push(cmd)
+        this.token = tokenOf(cmd) ?? ''
         if (this.behaviour !== 'sh') { if (this.behaviour.exitOnExec) { this.respond(this.behaviour) } return }
         const child = spawn('sh', ['-c', cmd], { stdio: 'pipe' })
         this.child = child
@@ -167,6 +172,11 @@ export class FakeChannel implements SshChannel {
         const b = this.behaviour
         if (b === 'sh') { this.child?.stdin.end(); return }
         if (!b.exitOnExec) { this.respond(b) }
+    }
+    /** Like russh: the client closes the channel; a channel not yet closed reports its close. */
+    async close (): Promise<void> {
+        this.closeCalled = true
+        if (!this.closed) { this.closed = true; this.child?.stdin.destroy(); this.closed$.next(undefined); this.closed$.complete() }
     }
 }
 
@@ -388,3 +398,32 @@ export async function waitFor (cond: () => boolean, { timeoutMs = 5000 } = {}): 
 }
 
 export const tick = (): Promise<void> => new Promise(resolve => setImmediate(resolve))
+
+/** Puts a `sleep` that returns at once into `dir` (a fake host's PATH), and returns `dir`. */
+export function addNoOpSleep (dir: string): string {
+    fs.writeFileSync(path.join(dir, 'sleep'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+    return dir
+}
+
+let pathWithSleep: string | undefined
+/**
+ * Puts a no-op `sleep` first on PATH for this test process, so runs of the real host script skip
+ * its 1 s wait after the reply (the script itself is unchanged). Returns the PATH from before.
+ */
+export function skipHostSleep (): string {
+    if (pathWithSleep === undefined) {
+        pathWithSleep = process.env.PATH ?? ''
+        process.env.PATH = addNoOpSleep(tempDir()) + path.delimiter + pathWithSleep
+    }
+    return pathWithSleep
+}
+
+/** The upload token in a remote command (`sh -c '<REMOTE_SH>' sh <token> [<upload path>]`), or undefined. */
+export const tokenOf = (cmd: string): string | undefined => /^sh -c '[^']*' sh ([0-9a-f]+)(?: |$)/.exec(cmd)?.[1]
+
+/** An upload's remote command: exactly remoteCommand(<its token>, uploadPath), the token being 32 hex characters. */
+export function assertRemoteCommand (cmd: string, remoteCommand: (token: string, uploadPath?: string) => string, uploadPath = ''): void {
+    const token = tokenOf(cmd)
+    assert.match(token ?? '', /^[0-9a-f]{32}$/, `no upload token in the remote command: ${cmd}`)
+    assert.equal(cmd, remoteCommand(token!, uploadPath))
+}

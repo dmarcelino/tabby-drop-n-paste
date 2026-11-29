@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { loadPlugin } from './helpers/load-plugin.mts'
-import { FakeSshConnection, FakeTab, asTab, tempDir } from './helpers/fakes.mts'
+import { FakeSshConnection, FakeTab, asTab, assertRemoteCommand, tempDir } from './helpers/fakes.mts'
 import type { Archive, ClipItem, PluginTab, Transport } from '../src/types.ts'
 
 const { pasteItems, remoteCommand, useConfig } = loadPlugin().plugin
@@ -193,17 +193,18 @@ describe('upload path from the settings', () => {
 
     test('the path from the settings is the one sent to the host', async () => {
         useConfig({ store: { dropNPaste: { uploadPath: '  ~/uploads  ' } } })
-        const conn = new FakeSshConnection({ stdout: 'ok /home/u/uploads/20260101-120000-42\n' })
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /home/u/uploads/20260101-120000-42\n' })
         const tab = sshTab(conn)
         const emitted: Buffer[] = []
         assert.equal(await pasteItems(tab, [item('a.txt')], b => emitted.push(b)), true)
-        assert.deepEqual(conn.channels[0].execs, [remoteCommand('~/uploads')])
+        assert.equal(conn.channels[0].execs.length, 1)
+        assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '~/uploads')
         assert.match(emitted.join(''), /\/home\/u\/uploads\/20260101-120000-42\/a\.txt/)
     })
 
     test('an upload path with a control character fails the paste with a notification', async () => {
         useConfig({ store: { dropNPaste: { uploadPath: '/data/a\nb' } } })
-        const conn = new FakeSshConnection({ stdout: 'ok /x/20260101-120000-42\n' })
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /x/20260101-120000-42\n' })
         const tab = sshTab(conn)
         const emitted: Buffer[] = []
         assert.equal(await pasteItems(tab, [item('a.txt')], b => emitted.push(b)), false)
