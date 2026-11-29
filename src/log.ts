@@ -1,7 +1,8 @@
 import * as os from 'os'
 import * as path from 'path'
 
-export const VERSION = '0.1.0'
+// The `version` in package.json, set by webpack at build time (see webpack.config.js).
+export const VERSION: string = __PLUGIN_VERSION__
 
 // Trace to the console AND to ~/.tabby-drop-n-paste.log (capped) so problems can be diagnosed without DevTools.
 const LOG_FILE = path.join(os.homedir(), '.tabby-drop-n-paste.log')

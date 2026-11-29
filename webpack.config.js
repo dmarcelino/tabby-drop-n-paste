@@ -1,5 +1,6 @@
 const fs = require('fs')
 const path = require('path')
+const webpack = require('webpack')
 
 // Provided by Tabby (or Node/Electron) at runtime. Bundling any of them would load a second copy
 // of an Angular/Tabby singleton and break dependency injection. `commonjs` externals become plain
@@ -96,7 +97,11 @@ module.exports = {
             },
         ],
     },
-    plugins: [new ThirdPartyLicensesPlugin()],
+    plugins: [
+        new ThirdPartyLicensesPlugin(),
+        // package.json is the only place the version is written; `npm version` then updates the plugin too.
+        new webpack.DefinePlugin({ __PLUGIN_VERSION__: JSON.stringify(require('./package.json').version) }),
+    ],
     externals: [
         ({ request }, callback) => {
             if (EXTERNAL_PATTERNS.some(p => p.test(request || ''))) {

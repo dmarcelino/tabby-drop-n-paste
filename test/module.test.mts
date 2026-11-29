@@ -103,7 +103,7 @@ test('the bundle requires host modules instead of inlining them', () => {
     for (const m of ['@angular/core', '@angular/common', '@angular/forms', 'tabby-core', 'tabby-settings', 'tabby-terminal', 'electron']) {
         assert.ok(bundle.includes(`require("${m}")`), `require("${m}") missing`)
     }
-    assert.doesNotMatch(bundle, /node_modules[\\/](@angular|rxjs|tabby-)/)
+    assert.doesNotMatch(bundle, /node_modules[\\/](@angular|@ng-bootstrap|rxjs|tabby-|electron|@electron)/)
 })
 
 test('bundles node-tar instead of requiring it at runtime', () => {

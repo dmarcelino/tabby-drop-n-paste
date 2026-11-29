@@ -36,13 +36,46 @@ Dropping files or folders onto an SSH tab (a built-in SSH tab, or a local tab ru
 
 ## Install
 
-Manual (from source): build first with `npm install && npm run build`, then either run `npm pack` and, in Tabby's plugin dir, `npm install --no-save /path/to/tabby-drop-n-paste-<version>.tgz`, or copy `package.json` and `dist/` to `node_modules/tabby-drop-n-paste` inside Tabby's plugin dir — Windows `%APPDATA%\tabby\plugins`, macOS `~/Library/Application Support/tabby/plugins`, Linux `~/.config/tabby/plugins` — then quit and restart Tabby. Works in Tabby's built-in **SSH tabs** and in **local tabs where you run `ssh`** (see below).
+1. In Tabby, open Settings → Plugins.
+2. Search for `drop-n-paste`. Tabby lists the plugin under that name, without the `tabby-` prefix.
+3. Click Install, then restart Tabby.
 
-Upgrading from `tabby-paste-plus` (the earlier name): first delete `node_modules/tabby-paste-plus` from Tabby's plugin dir, or both plugins load and every paste is handled twice. You can also delete its old log files, `~/.tabby-paste-plus.log` and `~/.tabby-paste-plus.log.old`.
+The first terminal tab you open then shows *tabby-drop-n-paste &lt;version&gt; is active*. It works in Tabby's built-in **SSH tabs** and in **local tabs where you run `ssh`** (see below).
 
-Plugin manager (once published to npm):
+Tabby finds plugins through npm's search. A new release can take a while to appear in the list, until npm's search index includes it.
 
-Tabby → Settings → Plugins → search `drop-n-paste` → Install → restart Tabby.
+Upgrading from `tabby-paste-plus` (the earlier name): first delete `node_modules/tabby-paste-plus` from Tabby's plugin folder (Windows `%APPDATA%\tabby\plugins`, macOS `~/Library/Application Support/tabby/plugins`, Linux `~/.config/tabby/plugins`), or both plugins load and every paste is handled twice. You can also delete its old log files, `~/.tabby-paste-plus.log` and `~/.tabby-paste-plus.log.old`.
+
+### Install from source
+
+Use this to run a build of this repo instead, for example to try unreleased changes. If you installed the plugin from Settings → Plugins, uninstall it there first: both ways use the same folder, `plugins/node_modules/tabby-drop-n-paste`.
+
+Requires Node.js (22.18 or later to run the tests) and npm.
+
+```sh
+npm ci
+npm run build
+```
+
+Link the repo into Tabby's user plugins folder as `plugins/node_modules/tabby-drop-n-paste`, then restart Tabby. Run the commands from the repo folder. The first command creates `plugins/node_modules` if Tabby hasn't created it yet, which happens when no plugin has been installed.
+
+- macOS:
+  ```sh
+  mkdir -p ~/Library/Application\ Support/tabby/plugins/node_modules
+  ln -s "$PWD" ~/Library/Application\ Support/tabby/plugins/node_modules/tabby-drop-n-paste
+  ```
+- Linux:
+  ```sh
+  mkdir -p ~/.config/tabby/plugins/node_modules
+  ln -s "$PWD" ~/.config/tabby/plugins/node_modules/tabby-drop-n-paste
+  ```
+- Windows (PowerShell):
+  ```powershell
+  New-Item -ItemType Directory -Force -Path "$env:APPDATA\tabby\plugins\node_modules" | Out-Null
+  New-Item -ItemType Junction -Path "$env:APPDATA\tabby\plugins\node_modules\tabby-drop-n-paste" -Target $PWD
+  ```
+
+After each `npm run build`, restart Tabby to load the new build. To go back to the released version, delete the link (this leaves the repo alone) and install from Settings → Plugins.
 
 ## Local tabs running `ssh`
 
@@ -108,6 +141,9 @@ TypeScript in `src/`, bundled by webpack into `dist/index.js` (Tabby, Angular an
 - `npm test` — build, then run the tests in `test/` against `dist/index.js`
 - `npm run typecheck` — type-check `src/` and `test/`
 - `npm run test:coverage` — tests plus coverage of the bundle
+- `npm run check:package` — after a build, check that the npm package would hold exactly `package.json`, `README.md`, `LICENSE`, `dist/index.js` and `dist/THIRD-PARTY-LICENSES.txt`
+
+CI runs typecheck, tests and the package check on Linux, macOS and Windows for every pull request and every push to `main`. Releases are published to npm by pushing a version tag; see [docs/RELEASING.md](docs/RELEASING.md).
 
 `src/index.ts` is the Angular module Tabby loads; `src/settings.ts` holds the config defaults and `currentSettings()`, `src/settingsTab.ts` the Settings page; `src/terminalDecorator.ts` hooks each terminal's paste entry points, `src/drop.ts` handles drag-and-drop (claiming drops, handing them back to Tabby, the overlay), `src/middleware.ts` catches Ctrl+V in the session and feeds the session's output to `src/terminalFolder.ts`, which tracks the folder the shell reports and picks each upload's destination (`src/tmuxFolder.ts` asks tmux on the server when no folder is known), `src/clipboard.ts` reads the clipboard, `src/archive.ts` names, checks and packs the items, `src/upload.ts` and `src/transport.ts` send the archive and hold the host-side script, `src/paste.ts` types the resulting paths.
 
