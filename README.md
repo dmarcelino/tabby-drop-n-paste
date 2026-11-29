@@ -2,6 +2,8 @@
 
 Paste or drag and drop **files, folders and screenshots** into remote TUIs (Claude Code, Codex, …) running over SSH in Tabby.
 
+![Copying a screenshot and a file in Finder and pasting them into an SSH tab in Tabby types their uploaded paths on the server; dragging a folder onto the tab uploads it with its contents](docs/demo.gif)
+
 In an SSH tab, paste with any of `Ctrl+V`, `Cmd+V`, `Ctrl+Shift+V`, `Shift+Insert`, right-click or middle-click. If the clipboard holds
 
 | Clipboard | Result |
