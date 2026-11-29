@@ -17,22 +17,31 @@
     "codex"
   ],
   "main": "dist/index.js",
-  "typings": "dist/index.d.ts",
   "scripts": {
     "build": "webpack --color",
     "watch": "webpack --color --watch",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p test/tsconfig.json",
     "test": "npm run build && node --test \"test/*.test.mts\"",
     "test:coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/index.js \"test/*.test.mts\"",
+    "check:package": "npm pack --dry-run --json | node scripts/check-package.mjs",
     "prepublishOnly": "npm run typecheck && npm test"
   },
   "files": [
-    "dist",
+    "dist/index.js",
+    "dist/THIRD-PARTY-LICENSES.txt",
     "README.md",
     "LICENSE"
   ],
   "author": "Dario Marcelino",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dmarcelino/tabby-drop-n-paste.git"
+  },
+  "homepage": "https://github.com/dmarcelino/tabby-drop-n-paste#readme",
+  "bugs": {
+    "url": "https://github.com/dmarcelino/tabby-drop-n-paste/issues"
+  },
   "devDependencies": {
     "@angular/common": "^15.2.10",
     "@angular/core": "^15.2.10",

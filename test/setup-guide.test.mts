@@ -20,8 +20,9 @@ const WIKI_URL = 'https://github.com/Eugeny/tabby/wiki/Shell-working-directory-r
 const WIKI_FISH = String.raw`function __tabby_working_directory_reporting --on-event fish_prompt
     echo -en "\e]1337;CurrentDir=$PWD\x7"
 end`
-const guide = fs.readFileSync(path.join(root, GUIDE), 'utf8')
-const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
+// Git may check the docs out with CRLF line endings on Windows.
+const guide = fs.readFileSync(path.join(root, GUIDE), 'utf8').replace(/\r\n/g, '\n')
+const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n')
 
 /** The `## ` sections of a Markdown text (not `### `), as [title, body], in order. */
 const sectionsOf = (md: string): [string, string][] =>

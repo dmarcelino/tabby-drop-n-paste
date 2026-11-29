@@ -148,10 +148,14 @@ describe('control characters in names', { skip: process.platform === 'win32' && 
 
 describe('shell syntax in names', () => {
     test('top-level names get "_" for each character that could run or redirect a command', async () => {
-        const names = ['x;$(touch pwned).txt', "it's `here` & \"there\".md", 'a|b<c>d!e\\f.txt']
+        // Windows file names can't hold " | < > \, so there the test uses only characters Windows allows.
+        const cases: [string, string][] = process.platform === 'win32'
+            ? [['x;$(touch pwned).txt', 'x___touch pwned_.txt'], ["it's `here` & (there)!.md", 'it_s _here_ _ _there__.md']]
+            : [['x;$(touch pwned).txt', 'x___touch pwned_.txt'], ["it's `here` & \"there\".md", 'it_s _here_ _ _there_.md'], ['a|b<c>d!e\\f.txt', 'a_b_c_d_e_f.txt']]
+        const names = cases.map(([name]) => name)
         const d = files(Object.fromEntries(names.map(n => [n, n])))
         const p = await preparePaste(names.map(n => item(path.join(d, n))))
-        assert.deepEqual(p.names, ['x___touch pwned_.txt', 'it_s _here_ _ _there_.md', 'a_b_c_d_e_f.txt'])
+        assert.deepEqual(p.names, cases.map(([, stored]) => stored))
         assert.deepEqual(paths(await listArchive(p.archive)), p.names)
     })
 

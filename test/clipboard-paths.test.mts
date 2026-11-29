@@ -4,6 +4,9 @@ import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeClipboard } from './helpers/fakes.mts'
 
 const { clipboardFilePaths } = loadPlugin().plugin
+// fileURLToPath() follows the OS the tests run on: Windows refuses file:///tmp/… (no drive letter).
+// The plugin only parses these formats on macOS and Linux, where they come from.
+const posixUrls = process.platform === 'win32' && 'file URLs without a drive letter are not paths on Windows'
 const neverCalled = { winFileDropList: (): string[] => { throw new Error('must not be called') } }
 
 describe('clipboardFilePaths on macOS', () => {
@@ -12,7 +15,7 @@ describe('clipboardFilePaths on macOS', () => {
         assert.deepEqual(clipboardFilePaths(cb, 'darwin'), ['/Users/me/a & b.png', '/Users/me/<odd> "name".jpg'])
     })
 
-    test('falls back to public.file-url, decoding percent-escapes', () => {
+    test('falls back to public.file-url, decoding percent-escapes', { skip: posixUrls }, () => {
         const cb = new FakeClipboard({ formats: { 'public.file-url': 'file:///Users/me/My%20Shot.png' } })
         assert.deepEqual(clipboardFilePaths(cb, 'darwin'), ['/Users/me/My Shot.png'])
     })
@@ -27,7 +30,7 @@ describe('clipboardFilePaths on macOS', () => {
     })
 })
 
-describe('clipboardFilePaths on Linux', () => {
+describe('clipboardFilePaths on Linux', { skip: posixUrls }, () => {
     test('reads text/uri-list: CRLF lines, comments and non-file URIs ignored', () => {
         const cb = new FakeClipboard({ formats: { 'text/uri-list': '# copied\r\nfile:///tmp/a.png\r\nhttps://example.com/x.png\r\nfile:///tmp/b%20c.png\r\n' } })
         assert.deepEqual(clipboardFilePaths(cb, 'linux'), ['/tmp/a.png', '/tmp/b c.png'])

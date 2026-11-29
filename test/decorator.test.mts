@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { FakeClipboard, FakeSshConnection, FakeTab, tempDir, tick, waitFor, type FakeTabOptions } from './helpers/fakes.mts'
 
-const { plugin, electron, createDecorator, config } = loadPlugin()
+const { plugin, electron, createDecorator, config, root } = loadPlugin()
 const { DropNPasteMiddleware } = plugin
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
 const hostOk = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /remote/p\n' })
@@ -23,7 +23,8 @@ test('attach: announces the plugin once, 1.5 s after the first tab', (t) => {
     assert.deepEqual(tab.notesOf('info'), [])
     t.mock.timers.tick(1)
     assert.equal(tab.notesOf('info').length, 1)
-    assert.match(tab.notesOf('info')[0], /^tabby-drop-n-paste 0\.1\.0 is active/)
+    const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
+    assert.ok(tab.notesOf('info')[0].startsWith(`tabby-drop-n-paste ${version} is active`), tab.notesOf('info')[0])
     assert.match(tab.notesOf('info')[0], /drop or paste files, folders and screenshots/)
 
     const second = new FakeTab()

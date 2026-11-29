@@ -3,6 +3,11 @@
 // getChildProcesses, ...), so the plugin declares exactly what it relies on.
 import type { Readable } from 'stream'
 
+declare global {
+    /** The `version` in package.json, replaced by webpack's DefinePlugin at build time. */
+    const __PLUGIN_VERSION__: string
+}
+
 export interface Unsubscribable { unsubscribe?: () => void }
 
 export type Observer<T> = ((value: T) => void) | { next?: (value: T) => void, complete?: (value?: undefined) => void }
