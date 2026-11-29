@@ -46,12 +46,12 @@ Steps marked **[user]** need the maintainer's npm or GitHub login, 2FA, a secret
 - [x] 6.2 *(after confirmation)* Create a branch, commit, push and open the PR. Verify: `gh pr checks` shows `ci.yml` passing on ubuntu, macOS and Windows, and no Release run exists (`gh run list --workflow release.yml` is empty). If a test fails only on Windows or macOS, fix it when the test's own assumption is at fault; if it shows a plugin bug, stop and ask (design, Risks).
 
   Done: PR #3. The first run failed 24 tests on Windows, all from test assumptions (Windows-illegal fixture names, POSIX file URLs, a Windows path as the server's upload path, TEMP/TMP and POSIX modes, `npm.cmd`, CRLF checkouts, Git Bash paths); fixed in the tests, no plugin code changed. Second run: ubuntu, macOS and Windows pass (Windows: 392 passed, 46 skipped, 0 failed). No Release run exists.
-- [ ] 6.3 **[user]** Review and merge the PR on GitHub (squash or merge, as usual). Verify: `git switch main && git pull --ff-only` shows the merge, and `ci.yml` passed on `main`.
+- [x] 6.3 **[user]** Review and merge the PR on GitHub (squash or merge, as usual). Verify: `git switch main && git pull --ff-only` shows the merge, and `ci.yml` passed on `main`.
 
 ## 7. GitHub setup
 
-- [ ] 7.1 **[user]** Check npm 2FA: on npmjs.com, profile picture → Account → Two-Factor Authentication shows it on (it already is if you set it up for tabby-bell-indicator). Verify: the user confirms.
-- [ ] 7.2 *(after confirmation)* Create the `npm` environment, limited to `v*` tags, no reviewers:
+- [x] 7.1 **[user]** Check npm 2FA: on npmjs.com, profile picture → Account → Two-Factor Authentication shows it on (it already is if you set it up for tabby-bell-indicator). Verify: the user confirms.
+- [x] 7.2 *(after confirmation)* Create the `npm` environment, limited to `v*` tags, no reviewers:
   ```sh
   gh api -X PUT repos/dmarcelino/tabby-drop-n-paste/environments/npm \
     -F 'deployment_branch_policy[protected_branches]=false' \
@@ -60,11 +60,13 @@ Steps marked **[user]** need the maintainer's npm or GitHub login, 2FA, a secret
     -f name='v*' -f type=tag
   ```
   Verify: `.../environments/npm/deployment-branch-policies` lists one policy, `v*` of type `tag`; `.../rulesets` still lists `Release tags` on `refs/tags/v*` (update and deletion blocked, admin bypass).
-- [ ] 7.3 Optional, ask the user: make the three CI jobs required checks in the `Main branch` ruleset. Only after they agree, and only after `ci.yml` has run on `main`. Verify: the ruleset shows the required checks.
+- [x] 7.3 Optional, ask the user: make the three CI jobs required checks in the `Main branch` ruleset. Only after they agree, and only after `ci.yml` has run on `main`. Verify: the ruleset shows the required checks.
+
+  Done 2026-11-29 at the user's request: `Main branch` requires `Check (ubuntu-latest)`, `Check (macos-latest)` and `Check (windows-latest)` from GitHub Actions (branch need not be up to date); the admin bypass stays, so the maintainer can still push to `main` directly.
 
 ## 8. First release, 0.1.0
 
-- [ ] 8.1 **[user]** Create the bootstrap token and store it:
+- [x] 8.1 **[user]** Create the bootstrap token and store it:
   1. On npmjs.com: profile picture → Access Tokens → Generate New Token → Granular Access Token.
   2. Name: `tabby-drop-n-paste 0.1.0 bootstrap`. Expiration: the shortest offered.
   3. Bypass two-factor authentication: on (the workflow can't answer a 2FA prompt).
@@ -73,16 +75,26 @@ Steps marked **[user]** need the maintainer's npm or GitHub login, 2FA, a secret
   6. In Claude Code, type `! gh secret set NPM_TOKEN --env npm` and paste the token at the prompt. Don't paste it into the chat.
 
   Verify: `gh secret list --env npm` lists `NPM_TOKEN` (the value is never shown).
-- [ ] 8.2 *(after confirmation)* Tag the merge commit and push the tag: `git switch main && git pull --ff-only`, check `git log -1` is the PR's merge, `git tag v0.1.0 && git push origin v0.1.0`; watch the Release run. Verify: `verify`, `publish` and `github-release` pass; `npm view tabby-drop-n-paste version` prints `0.1.0`; `gh release view v0.1.0` shows generated notes. If a job fails, follow `docs/RELEASING.md` "When something fails" and report before retrying.
-- [ ] 8.3 As soon as `publish` has passed: *(after confirmation)* `gh secret delete NPM_TOKEN --env npm`; then **[user]** revoke the token on npmjs.com (profile picture → Access Tokens → delete `tabby-drop-n-paste 0.1.0 bootstrap`). Verify: `gh secret list --env npm` lists nothing, and the user confirms the token is gone.
-- [ ] 8.4 Check provenance: `https://www.npmjs.com/package/tabby-drop-n-paste/v/0.1.0` shows provenance pointing to `dmarcelino/tabby-drop-n-paste`, `.github/workflows/release.yml` and the tagged commit; `npm view tabby-drop-n-paste@0.1.0 dist.attestations` is not empty. Verify by both.
-- [ ] 8.5 **[user]** Install from Tabby:
+
+  Done 2026-11-29: `gh secret list --env npm` listed `NPM_TOKEN` before the tag was pushed.
+- [x] 8.2 *(after confirmation)* Tag the merge commit and push the tag: `git switch main && git pull --ff-only`, check `git log -1` is the PR's merge, `git tag v0.1.0 && git push origin v0.1.0`; watch the Release run. Verify: `verify`, `publish` and `github-release` pass; `npm view tabby-drop-n-paste version` prints `0.1.0`; `gh release view v0.1.0` shows generated notes. If a job fails, follow `docs/RELEASING.md` "When something fails" and report before retrying.
+
+  Done 2026-11-29: run 46324099390, all three jobs passed. npm listed `0.1.0` as `latest` about 2 minutes after the publish, next to a `0.0.0-stage` version npm created at the same second while processing the upload (tabby-bell-indicator has the same entry; `latest` is `0.1.0`). GitHub Release `v0.1.0` has generated notes.
+- [x] 8.3 As soon as `publish` has passed: *(after confirmation)* `gh secret delete NPM_TOKEN --env npm`; then **[user]** revoke the token on npmjs.com (profile picture → Access Tokens → delete `tabby-drop-n-paste 0.1.0 bootstrap`). Verify: `gh secret list --env npm` lists nothing, and the user confirms the token is gone.
+
+  Done 2026-11-29: the secret was deleted right after `publish` passed; `gh secret list --env npm` is empty. The user revoked the token on npmjs.com.
+- [x] 8.4 Check provenance: `https://www.npmjs.com/package/tabby-drop-n-paste/v/0.1.0` shows provenance pointing to `dmarcelino/tabby-drop-n-paste`, `.github/workflows/release.yml` and the tagged commit; `npm view tabby-drop-n-paste@0.1.0 dist.attestations` is not empty. Verify by both.
+
+  Done: the registry's attestations for 0.1.0 hold an SLSA v1 provenance statement for `github.com/dmarcelino/tabby-drop-n-paste`, `.github/workflows/release.yml`, `refs/tags/v0.1.0`, commit `77bb652`. Checked through the registry API, not by looking at the npmjs.com page.
+- [x] 8.5 **[user]** Install from Tabby:
   1. Remove the linked development copy first: delete `plugins/node_modules/tabby-drop-n-paste` (it is a symlink/junction to the repo; deleting the link leaves the repo alone) from Tabby's plugin folder, and quit Tabby.
   2. Start Tabby → Settings → Plugins, search `drop-n-paste`, Install, restart Tabby.
   3. Open an SSH tab: the "tabby-drop-n-paste 0.1.0 is active" notification shows; `~/.tabby-drop-n-paste.log` has a new `loaded v0.1.0` line; paste a screenshot and its path is typed.
   4. Tell Claude the date, OS, Tabby version (Settings → About) and roughly how long until the plugin was listed, or that it isn't listed yet.
 
   Verify: Claude records exactly what the user reports in a new `docs/TESTING.md` (date, OS, Tabby version, listing delay, results), claiming nothing that wasn't checked, and opens a PR for it *(after confirmation)*.
+
+  Done 2026-11-29: the user installed 0.1.0 from Settings → Plugins on Windows; it was listed right away and works. Recorded in `docs/TESTING.md`, with the Tabby version and the individual checks marked as not recorded.
 
 ## Workflow follow-up
 
