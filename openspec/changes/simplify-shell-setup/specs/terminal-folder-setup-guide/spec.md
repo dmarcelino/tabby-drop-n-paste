@@ -17,7 +17,7 @@ The repository SHALL contain a guide at `docs/terminal-folder-setup.md` that exp
 - **THEN** it tells them they need nothing more
 
 ### Requirement: Troubleshooting covers every fallback notice
-The guide's **Troubleshooting** section SHALL quote each reason the success notification can give for a fallback to the upload folder (*The terminal's current folder is unknown: see Settings > Drop & Paste.*, *&lt;folder&gt; does not exist on the server.* and *&lt;folder&gt; cannot be written on the server.*) and, for each, say what causes it and what to do. For the unknown folder it SHALL cover: something that sets `PS1` (bash) or `precmd` (zsh) again after the line, such as a startup file read after it or a prompt framework; a tab that has not shown a prompt since it connected; a full-screen program that was opened since the last prompt; inside tmux, several tmux clients on the tab's connection, a pane running `ssh`, or a tmux the plugin cannot reach; and, in a local tab running `ssh`, a report that has not arrived since `ssh` connected. It SHALL NOT say that Tabby's wiki line does not work in local tabs.
+The guide's **Troubleshooting** section SHALL quote each reason the success notification can give for a fallback to the upload folder (*The terminal's current folder is unknown: see Settings > Drop & Paste.*, *&lt;folder&gt; does not exist on the server.* and *&lt;folder&gt; cannot be written on the server.*) and, for each, say what causes it and what to do. For the unknown folder it SHALL cover: something that sets `PS1` (bash) or `precmd` (zsh) again after the line, such as a startup file read after it or a prompt framework; a tab that has not shown a prompt since it connected; a full-screen program that was opened since the last prompt; inside tmux, another tab open to the same server as the same user, a pane running `ssh`, or a tmux the plugin cannot reach; and, in a local tab running `ssh`, a report that has not arrived since `ssh` connected. It SHALL NOT say that Tabby's wiki line does not work in local tabs.
 
 #### Scenario: Files went to the upload folder
 - **WHEN** a paste falls back with *The terminal's current folder is unknown: see Settings > Drop & Paste.* and the user looks the notice up in the guide
@@ -56,7 +56,7 @@ The guide's **tmux users** section SHALL say that tmux on the server needs no se
 - **THEN** it tells them there is nothing to set up
 
 ### Requirement: tmux users section states its limits
-The **tmux users** section SHALL say when the folder stays unknown with tmux: a local tab running `ssh` into tmux, several tmux clients on one connection, a pane running `ssh`, a tmux started with its own socket (`-L` or `-S`), and a server without `ps`.
+The **tmux users** section SHALL say when the folder stays unknown with tmux: a local tab running `ssh` into tmux, another tab open to the same server as the same user (Tabby shares one connection between them), a pane running `ssh`, a tmux started with its own socket (`-L` or `-S`), and a server without `ps`.
 
 #### Scenario: Folder unknown inside tmux
 - **WHEN** a user whose paste inside tmux fell back to the upload folder reads the **tmux users** section

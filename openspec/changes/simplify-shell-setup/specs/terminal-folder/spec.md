@@ -76,7 +76,7 @@ In every tab, when the terminal output switches to the alternate screen (`CSI ? 
 - **THEN** the terminal's current folder is unknown
 
 ### Requirement: With no report, a built-in SSH tab asks its own tmux client
-When an upload goes over a built-in SSH tab's own connection, no folder is known, and the tab's session gives none, the system SHALL ask tmux on the server, over that connection, for the folder of the active pane in the window shown by the tab's own tmux client: a tmux client that runs under the same SSH connection and is not in control mode. tmux SHALL NOT be asked in a local tab.
+When an upload goes over a built-in SSH tab's own connection, no folder is known, and the tab's session gives none, the system SHALL ask tmux on the server, over that connection, for the folder of the pane on screen in the tab's own tmux client: a tmux client that runs under the same SSH connection and is not in control mode. tmux SHALL be asked only while that connection carries no terminal other than the tab's. tmux SHALL NOT be asked in a local tab.
 
 #### Scenario: Plain tmux, no setup
 - **WHEN** a built-in SSH tab runs `tmux`, the shell on the server has no line in its startup file, and the pane on screen is in `/home/u/proj`
@@ -87,19 +87,27 @@ When an upload goes over a built-in SSH tab's own connection, no folder is known
 - **THEN** the terminal's current folder is `/b`
 
 #### Scenario: tmux in another tab
-- **WHEN** one built-in SSH tab to a server runs `tmux` in `/srv/app`, and another tab to the same server, over its own connection, runs no tmux and reports nothing
-- **THEN** the terminal's current folder of the second tab is unknown
+- **WHEN** one built-in SSH tab to a server runs `tmux` in `/srv/app`, and another tab to the same server as the same user, which shares its connection, runs no tmux and has `vim` open
+- **THEN** the terminal's current folder of the second tab is unknown, not `/srv/app`
+
+#### Scenario: SFTP on the same connection
+- **WHEN** a built-in SSH tab runs `tmux` with the pane on screen in `/home/u/proj`, and Tabby's SFTP panel is open on the same connection
+- **THEN** the terminal's current folder is `/home/u/proj`
 
 #### Scenario: tomux client
 - **WHEN** the only tmux client under the tab's SSH connection is in control mode (tomux)
 - **THEN** tmux is not asked for that client's folder, and the folder comes from the tab's session
 
 ### Requirement: The tmux answer is used only when it is unambiguous
-The folder tmux gives SHALL be used only when exactly one tmux client of the tab's own is found, its pane on screen is not running `ssh`, tmux answers within 2 seconds, and the folder passes the checks of "Unusable reports are ignored". Otherwise the terminal's current folder SHALL be unknown, and no error SHALL be shown.
+The folder tmux gives SHALL be used only when the tab's connection carries no other terminal, exactly one tmux client of the tab's own is found, its pane on screen is not running `ssh`, tmux answers within 2 seconds, and the folder passes the checks of "Unusable reports are ignored". Otherwise the terminal's current folder SHALL be unknown, and no error SHALL be shown.
 
 #### Scenario: Nested ssh in the pane
 - **WHEN** a built-in SSH tab runs `tmux`, and the pane on screen runs `ssh otherhost`
 - **THEN** the terminal's current folder is unknown
+
+#### Scenario: Another tab on the same connection
+- **WHEN** a built-in SSH tab runs `tmux`, and another tab is open to the same server as the same user
+- **THEN** the terminal's current folder of both tabs is unknown inside tmux
 
 #### Scenario: Several clients on the same connection
 - **WHEN** two tmux clients that are not in control mode run under the tab's SSH connection

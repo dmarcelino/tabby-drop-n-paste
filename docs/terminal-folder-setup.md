@@ -65,7 +65,7 @@ There is nothing to set up for tmux on the server. tmux drops the shell's folder
 The folder stays unknown, and files go to the upload folder, in these cases:
 
 - **A local tab running `ssh`** into a server running tmux. The upload goes over a second `ssh` connection, so the plugin cannot find the tab's tmux client.
-- **Several tmux clients on one connection.** The plugin cannot tell which one is this tab's.
+- **Another tab open to the same server as the same user.** Tabby uses one SSH connection for all those tabs, so the plugin cannot tell which tab a tmux client belongs to. It asks tmux only while the tab is the only terminal on its connection.
 - **The pane on screen runs `ssh`.** Its folder is on another machine.
 - **tmux started with its own socket** (`tmux -L <name>` or `tmux -S <path>`). The plugin asks only tmux's default socket.
 - **No `ps` on the server.** The plugin needs it to find the tab's tmux client.
@@ -89,7 +89,7 @@ No usable report has arrived in this tab.
 - **`PS1` or `precmd` is set again after the line.** In bash, a startup file read after the line can set `PS1` again: put the line at the very end of `~/.bash_profile`, after `. ~/.profile`. A `bash` you start by hand reads only `~/.bashrc`. It keeps the prompt with the line, unless `~/.bashrc` sets `PS1` again: then add the line at the end of `~/.bashrc` too. In zsh, a `precmd` defined after the line replaces it: put the line at the very end of `~/.zshrc`, or add its `echo` to your own `precmd`.
 - **A prompt framework** (starship, oh-my-posh, powerlevel10k, …) can rebuild `PS1` before every prompt or replace `precmd`, and the line is lost. Check the framework's documentation for a way to print text before each prompt, and print the report from there.
 - **A full-screen program was opened since the last prompt** (`vim`, `less`, `htop`, …). Opening one makes the folder unknown until the next prompt. Paste again from the prompt once it exits.
-- **Inside tmux**: several tmux clients on the tab's connection, a pane running `ssh`, or a tmux the plugin cannot reach (its own socket, no `ps` on the server). See [tmux users](#tmux-users).
+- **Inside tmux**: another tab open to the same server as the same user, a pane running `ssh`, or a tmux the plugin cannot reach (its own socket, no `ps` on the server). See [tmux users](#tmux-users).
 - **In a local tab running `ssh`**, only reports that arrive while `ssh` runs count; a folder reported by your local shell is never used. If no report has arrived since `ssh` connected, press Enter to draw a new prompt. A report that names this computer, such as `OSC 7` from a server called `localhost`, does not count either.
 
 ### *&lt;folder&gt; does not exist on the server.*

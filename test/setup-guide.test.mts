@@ -91,7 +91,7 @@ describe('tmux users section', () => {
     })
 
     test('folder unknown inside tmux: the limits are listed, -L and -S sockets among them', () => {
-        for (const text of ['**A local tab running `ssh`**', '**Several tmux clients on one connection.**', '**The pane on screen runs `ssh`.**', '`tmux -L <name>`', '`tmux -S <path>`', '**No `ps` on the server.**', 'configured without the alternate screen']) {
+        for (const text of ['**A local tab running `ssh`**', '**Another tab open to the same server as the same user.**', '**The pane on screen runs `ssh`.**', '`tmux -L <name>`', '`tmux -S <path>`', '**No `ps` on the server.**', 'configured without the alternate screen']) {
             assert.ok(tmux.includes(text), `tmux users mentions ${text}`)
         }
     })
@@ -126,7 +126,7 @@ describe('Troubleshooting covers every fallback notice', () => {
         assert.match(unknown, /\*\*No prompt since the tab connected\.\*\*/)
         assert.match(unknown, /\*\*`PS1` or `precmd` is set again after the line\.\*\*/)
         assert.match(unknown, /\*\*A prompt framework\*\* \(starship, oh-my-posh, powerlevel10k, …\) can rebuild `PS1` before every prompt or replace `precmd`/)
-        assert.match(unknown, /\*\*Inside tmux\*\*: several tmux clients on the tab's connection, a pane running `ssh`, or a tmux the plugin cannot reach/)
+        assert.match(unknown, /\*\*Inside tmux\*\*: another tab open to the same server as the same user, a pane running `ssh`, or a tmux the plugin cannot reach/)
         assert.match(unknown, /\*\*In a local tab running `ssh`\*\*.*If no report has arrived since `ssh` connected, press Enter/)
         assert.doesNotMatch(troubleshooting, /does not count there|names no machine|RemoteHost/, 'never says Tabby\'s line fails in local tabs or needs RemoteHost')
     })

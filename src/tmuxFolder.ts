@@ -12,6 +12,12 @@
 // it prints that client's pane command and folder; with none or several, nothing. A pane running
 // `ssh` is somewhere else, so its folder is not used either.
 //
+// Tabby uses ONE connection for all tabs to the same server and user (duplicated tabs, other
+// profiles). A tmux client under the connection can then be another tab's, and this tab may run
+// none (or have vim open), so its folder would be wrong. The script therefore asks tmux only when
+// the connection carries exactly one terminal: this tab's. With another tab open to the same server
+// as the same user, the folder stays unknown, never wrong.
+//
 // Runs on the host as `sh -c '<script>' sh <token>`: the script is fixed and holds no user data, and
 // $1 is a new hex token per query, printed around the answer ("pane <token> <command> <token>
 // <folder>") so nothing else in the output (a login message, another query's reply) is taken for it.
@@ -42,7 +48,14 @@ export const TMUX_FOLDER_SH = [
     ].join('; ') + '; done',
     // Whether process $1 runs under that process.
     'under() { q="$1"; i=0; while [ -n "$q" ] && [ "$q" -gt 1 ] && [ "$i" -lt 64 ]; do [ "$q" = "$s" ] && return 0; q="$(up "$q")"; i=$((i+1)); done; return 1; }',
-    'if [ -n "$s" ] && command -v tmux >/dev/null 2>&1; then ' +
+    // How many terminals that connection carries: the distinct ttys of its direct children. Each shell
+    // channel with a terminal is one child on its own tty; exec and SFTP channels have none ("?" on
+    // Linux, "??" on macOS, "-" on some BSDs). Tabby uses one connection for every tab to the same
+    // server and user, so with more than one terminal, a tmux client under the connection may be
+    // another tab's. The case patterns start with "(" so that bash 3.2 (macOS's sh) does not take
+    // their ")" for the end of "$(".
+    't="$(ps -A -o ppid= -o tty= 2>/dev/null | while read -r pp tt; do [ "$pp" = "$s" ] && case "$tt" in (*"?"* | "-" | "") ;; (*) echo "$tt" ;; esac; done | sort -u | wc -l | tr -cd 0-9)"',
+    'if [ -n "$s" ] && [ "$t" = 1 ] && command -v tmux >/dev/null 2>&1; then ' +
         'tmux list-clients -F "#{client_control_mode} #{client_pid} #{client_tty}" 2>/dev/null | { ' + [
             'w=0', 'y=""',
             'while read -r cm cp ct; do if [ "$cm" = 0 ] && under "$cp"; then w=$((w+1)); y="$ct"; fi; done',
@@ -73,7 +86,8 @@ export function readTmuxReply (out: Buffer, token: string): string | null | unde
 
 /**
  * Asks tmux on the server, over `ssh` (a built-in SSH tab's own connection), for the folder of the
- * pane on screen in the tab's own tmux client. Null when there is none, several, or the pane runs
+ * pane on screen in the tab's own tmux client. Null when the connection carries another terminal (another
+ * tab to the same server and user), when there is no such client or several, or the pane runs
  * `ssh`; when the server lacks tmux, ps or sh; on an error; or after `timeoutMs`. Never throws, and
  * shows nothing: an unknown folder is reported where the folder is used. The channel is always closed.
  */
