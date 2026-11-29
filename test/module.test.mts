@@ -18,9 +18,9 @@ const providersOf = (token: unknown): NgProvider[] => ngConfig.providers.filter(
 
 test('exports stay stable', () => {
     assert.deepEqual(Object.keys(plugin).sort(), [
-        'DEFAULT_UPLOAD_DIR', 'DropNPasteMiddleware', 'LimitError', 'REMOTE_SH', 'blobName', 'cachedSshLookup', 'clipboardFilePaths', 'collectItems',
+        'DEFAULT_UPLOAD_DIR', 'DropNPasteMiddleware', 'LimitError', 'REMOTE_SH', 'TMUX_FOLDER_SH', 'blobName', 'cachedSshLookup', 'clipboardFilePaths', 'collectItems',
         'currentSettings', 'default', 'droppedItems', 'findLocalSsh', 'folderFor', 'parseSshCommand', 'pasteItems', 'preparePaste', 'remoteCommand', 'resolveTransport',
-        'tokenizeCommandLine', 'uploadViaSystemSsh', 'useConfig',
+        'tmuxFolder', 'tokenizeCommandLine', 'uploadViaSystemSsh', 'useConfig',
     ])
     assert.equal(typeof plugin.default, 'function')
 })

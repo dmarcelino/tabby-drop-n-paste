@@ -1,7 +1,8 @@
-// The plugin's page in Tabby's Settings, top to bottom: where pasted files go, where dropped files go
-// (or Off), a hint on the shell setup the terminal's current folder needs (shown only while either
-// dropdown is set to it, with a link to the setup guide in docs/), the upload folder on the server,
-// and after how many days old uploads are deleted. Every field is bound to config.store.dropNPaste and saved on every change (the upload
+// The plugin's page in Tabby's Settings, top to bottom: the upload folder on the server (on a line
+// of its own, so a long path shows whole), where pasted files go, where dropped files go (or Off), a
+// hint on the shell setup the terminal's current folder needs (shown only while either dropdown is
+// set to it: Tabby's wiki lines, and a link to that wiki page), and after how many days old uploads
+// are deleted. Every field is bound to config.store.dropNPaste and saved on every change (the upload
 // path through setUploadPath); the rest of the plugin reads them through currentSettings()
 // (settings.ts) at the moment they are needed. The page says "server", never "host".
 import { Component, Injectable } from '@angular/core'
@@ -9,24 +10,17 @@ import { ConfigService, PlatformService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { DEFAULT_CLEANUP_DAYS, DEFAULT_UPLOAD_DIR } from './settings'
 
-// The shell function the bash and zsh lines define, run before every prompt. It reports the
-// server's name and then its folder (iTerm2's RemoteHost and CurrentDir sequences): in a local tab
-// running `ssh`, the name tells the server's reports from the local shell's. Outside tmux it writes
-// the report to the terminal. tmux drops such reports (its allow-passthrough would open the way to
-// every program's output), so inside tmux the function writes the report straight to the terminal
-// tmux draws on, and only while its pane is the one on screen: the active pane of the active window
-// of an attached session. tmux keeps filtering everything else. In tmux's control mode (tomux, or
-// iTerm2's `tmux -CC`) that terminal carries tmux's own protocol, so nothing is written: tomux gives
-// the folder itself. The exit status of the last command is kept for the prompt, and a missing or
-// old tmux writes nothing. It works under `set -u`, and reading the startup file again (or a nested
-// bash inheriting PROMPT_COMMAND) does not add the hook twice. `hostVar` is the shell's variable for
-// the machine's name: $HOSTNAME in bash, $HOST in zsh.
-const reportFolder = (hostVar: string): string => '_tabby_cwd() { local s=$? t=/dev/tty; if [ -n "${TMUX-}" ]; then '
-    + 't=$(tmux display -p -t "${TMUX_PANE-}" \'#{pane_active}#{window_active}#{client_control_mode}#{client_tty}\' 2>/dev/null); t=${t#110}; fi; '
-    + `case $t in /dev/*) { printf '\\e]1337;RemoteHost=%s@%s\\a\\e]1337;CurrentDir=%s\\a' "\${USER-}" "$${hostVar}" "$PWD" > "$t"; } 2>/dev/null;; esac; return $s; }`
+// The lines of Tabby's wiki page, character for character, so that anyone who followed the page
+// can tell they already have them. Each makes the shell report its folder (OSC 1337;CurrentDir)
+// before every prompt. Inside tmux the reports never reach the terminal, and the plugin asks tmux
+// itself (tmuxFolder.ts); the hint does not need to say so.
+/** Tabby's wiki line for bash, in ~/.bash_profile. */
+export const BASH_LINE = String.raw`export PS1="$PS1\[\e]1337;CurrentDir="'$(pwd)\a\]'`
+/** Tabby's wiki line for zsh, in ~/.zshrc. */
+export const ZSH_LINE = String.raw`precmd () { echo -n "\x1b]1337;CurrentDir=$(pwd)\x07" }`
 
-/** The full shell setup (fish, checking it works, tmux, troubleshooting), opened from the hint. */
-export const SETUP_GUIDE_URL = 'https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/docs/terminal-folder-setup.md'
+/** Tabby's wiki page on these lines, opened from the hint. */
+export const SHELL_REPORTING_WIKI_URL = 'https://github.com/Eugeny/tabby/wiki/Shell-working-directory-reporting'
 
 // Tabby's own settings markup (an <h3>, then .form-line rows with a .title and a .description).
 // The text and number fields stay empty until the user types: the default shows as the input's
@@ -35,6 +29,25 @@ export const SETUP_GUIDE_URL = 'https://github.com/dmarcelino/tabby-drop-n-paste
 // escaping for the template.
 export const SETTINGS_TEMPLATE = `
 <h3>Drop &amp; Paste</h3>
+
+<div class="form-line form-line-stacked">
+    <div class="header">
+        <div class="title">Upload folder on the server</div>
+        <div class="description">
+            Each paste or drop sent here gets its own subfolder. ~ is your home folder on the server;
+            other relative paths start from the folder you log in to.
+        </div>
+    </div>
+    <input
+        #uploadPathInput
+        class="form-control upload-path"
+        type="text"
+        spellcheck="false"
+        [placeholder]="defaultUploadDir"
+        [ngModel]="config.store.dropNPaste.uploadPath"
+        (ngModelChange)="setUploadPath($event, uploadPathInput)"
+    >
+</div>
 
 <div class="form-line">
     <div class="header">
@@ -68,35 +81,12 @@ export const SETTINGS_TEMPLATE = `
 <div class="alert alert-info shell-hint" *ngIf="showShellHint">
     <p>
         For files to go to the terminal's current folder, the shell on the server must report its
-        folder. Add this line on the server:
+        folder, with the line from Tabby's wiki for that shell:
     </p>
-    <div class="shell-line"><span class="shell-file">bash, in ~/.bashrc:</span> <code>{{ bashLine }}</code></div>
+    <div class="shell-line"><span class="shell-file">bash, in ~/.bash_profile:</span> <code>{{ bashLine }}</code></div>
     <div class="shell-line"><span class="shell-file">zsh, in ~/.zshrc:</span> <code>{{ zshLine }}</code></div>
-    <p>
-        The lines work inside tmux too, with no tmux setting: only the pane on screen reports its
-        folder. In tomux tabs they write nothing, and tomux gives the folder. While the folder is
-        unknown, files go to the upload folder instead, and the notification says so.
-    </p>
-    <a href="#" (click)="openSetupGuide(); $event.preventDefault()">Setup guide: other shells, tmux and troubleshooting</a>
-</div>
-
-<div class="form-line">
-    <div class="header">
-        <div class="title">Upload folder on the server</div>
-        <div class="description">
-            Each paste or drop sent here gets its own subfolder. ~ is your home folder on the server;
-            other relative paths start from the folder you log in to.
-        </div>
-    </div>
-    <input
-        #uploadPathInput
-        class="form-control upload-path"
-        type="text"
-        spellcheck="false"
-        [placeholder]="defaultUploadDir"
-        [ngModel]="config.store.dropNPaste.uploadPath"
-        (ngModelChange)="setUploadPath($event, uploadPathInput)"
-    >
+    <p><strong>Already have it? Nothing to do.</strong></p>
+    <a href="#" (click)="openWiki(); $event.preventDefault()">Tabby wiki: Shell working directory reporting</a>
 </div>
 
 <div class="form-line">
@@ -123,10 +113,14 @@ export const SETTINGS_TEMPLATE = `
 </div>
 `
 
-// Tabby's .form-line keeps a text input at its own narrow width, which cut the default path off in
-// the placeholder: the field grows to fill the row instead, a little apart from its label.
+// Tabby's .form-line is a row, and its long description left the upload folder field too narrow
+// for a long path, or even the default one in the placeholder. That row is stacked as a column
+// instead: title and description, then the field across the whole page. The other rows keep
+// Tabby's layout.
 export const SETTINGS_STYLES = [
-    '.upload-path { flex: 1 1 auto; min-width: 0; margin-left: 1rem; }',
+    '.form-line-stacked { flex-direction: column; align-items: stretch; }',
+    '.form-line-stacked .header { margin: 0 0 0.5rem 0; }',
+    '.upload-path { width: 100%; min-width: 0; margin-left: 0; }',
     '.cleanup-days { display: flex; align-items: center; gap: 0.5rem; }',
     '.cleanup-days input { width: 6rem; }',
     '.shell-line { margin: 0.25rem 0; }',
@@ -137,11 +131,11 @@ export const SETTINGS_STYLES = [
 export class DropNPasteSettingsComponent {
     readonly defaultUploadDir = DEFAULT_UPLOAD_DIR
     readonly defaultCleanupDays = String(DEFAULT_CLEANUP_DAYS)
-    /** Makes bash report its folder on every prompt. */
-    readonly bashLine = `${reportFolder('HOSTNAME')}; [[ ";\${PROMPT_COMMAND-};" == *";_tabby_cwd;"* ]] || PROMPT_COMMAND="_tabby_cwd\${PROMPT_COMMAND:+; $PROMPT_COMMAND}"`
-    /** Makes zsh report its folder before every prompt. */
-    readonly zshLine = `${reportFolder('HOST')}; autoload -Uz add-zsh-hook; add-zsh-hook precmd _tabby_cwd`
-    readonly setupGuideUrl = SETUP_GUIDE_URL
+    /** Tabby's wiki line for bash, shown in the hint. */
+    readonly bashLine = BASH_LINE
+    /** Tabby's wiki line for zsh, shown in the hint. */
+    readonly zshLine = ZSH_LINE
+    readonly wikiUrl = SHELL_REPORTING_WIKI_URL
     config: ConfigService
     private platform: PlatformService
     constructor (config: ConfigService, platform: PlatformService) { this.config = config; this.platform = platform }
@@ -152,8 +146,8 @@ export class DropNPasteSettingsComponent {
         return s.pasteTarget === 'terminal-folder' || s.dropTarget === 'terminal-folder'
     }
 
-    /** Opens the setup guide in the system browser, not in a Tabby window. */
-    openSetupGuide (): void { this.platform.openExternal(this.setupGuideUrl) }
+    /** Opens Tabby's wiki page in the system browser, not in a Tabby window. */
+    openWiki (): void { this.platform.openExternal(this.wikiUrl) }
 
     /**
      * Saves the upload path as typed, or '' when it is blank. A blank value also empties the field

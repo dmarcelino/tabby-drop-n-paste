@@ -1,30 +1,43 @@
 // The terminal's current folder: the folder the shell on the server last reported in the terminal
-// output, tracked per tab, and the destination of a paste or drop that follows from it.
+// output, tracked per tab (or, with none, what tomux or tmux on the server gives), and the
+// destination of a paste or drop that follows from it.
 //
 // Three sequences are understood, each ended by BEL or by ESC \:
-//   ESC ] 1337 ; RemoteHost=<user>@<host>    names the machine of the report that follows (iTerm2's
-//                                            form; the line on the settings page sends it);
-//   ESC ] 1337 ; CurrentDir=<folder>        (also the line Tabby's wiki adds to PS1), taken as written;
+//   ESC ] 1337 ; CurrentDir=<folder>        (the line Tabby's wiki adds to PS1), taken as written;
+//   ESC ] 1337 ; RemoteHost=<user>@<host>    names the machine of the CurrentDir that follows (iTerm2's
+//                                            form, also sent by the plugin's former shell function);
 //   ESC ] 7 ; file://<hostname>/<path>      (fish, VTE setups), the folder being /<path> %-decoded.
 // DropNPasteMiddleware feeds every chunk of session output here before Tabby's own OSC processor
 // sees it (it is first on the stack) and passes the chunk on unchanged.
 //
-// In a local tab a report alone does not say which machine it came from (the local shell, or the
-// remote one behind `ssh`). So a report there counts only when it names a machine other than this
-// computer (RemoteHost just before CurrentDir, or the hostname in OSC 7): the local shell's own
-// reports are never used, however its prompt and `ssh`'s exit interleave. Each report kept is also
-// tagged with the `ssh` destination running at that moment (cachedSshLookup: a prompt only reaches
-// the terminal once `ssh` has connected), and is used only for uploads over an `ssh` to that same
-// destination. Built-in SSH tabs (tomux tabs too) need neither: their output comes from the server.
+// A switch to the alternate screen (CSI ? 1049 h, 1047 or 47) makes the folder unknown in every
+// tab: the program now on screen (tmux, vim, less, …) may be somewhere else, and inside tmux the
+// shell's reports never reach the terminal, so the folder from before tmux started would otherwise
+// be kept. The next report counts as usual. Leaving the alternate screen brings nothing back: the
+// prompt drawn after the program exits reports again.
 //
-// Tabby's own session.getWorkingDirectory() is asked only when no report came and the upload goes
-// over the tab's own SSH connection: tomux answers it with tmux's pane folder (tomux's control mode
-// leaves no way for the line to report). It is never asked in a local tab, where Tabby answers with
-// the local shell's folder. A "~" folder is kept as reported and resolved by the host script against
-// the server's $HOME.
+// In a local tab a report alone does not say which machine it came from (the local shell, or the
+// remote one behind `ssh`). So each report is tagged with the `ssh` destination running when it
+// arrived (cachedSshLookup: a prompt only reaches the terminal once `ssh` has connected), and is used
+// only for uploads over an `ssh` to that same destination. The local shell draws its own prompt only
+// after it has reaped `ssh`, so its reports find no `ssh` and are never used: Tabby's wiki line,
+// which names no machine, can then be in both the local and the remote startup files. A report that
+// names this computer is dropped at once, however its prompt and `ssh`'s exit interleave. Built-in
+// SSH tabs (tomux tabs too) need none of this: their output comes from the server.
+//
+// With no report, an upload over the tab's own SSH connection asks two more sources, in this order.
+// Tabby's own session.getWorkingDirectory(): tomux answers it with tmux's pane folder (tomux's
+// control mode leaves no way for the line to report). Then tmux on the server (tmuxFolder.ts), over
+// that connection: the pane on screen in the tab's own tmux client, so plain tmux needs no setup at
+// all. A known report costs nothing extra, and inside tmux the alternate screen has already made the
+// folder from before tmux unknown, so the query runs. Neither is ever asked in a local tab: Tabby
+// answers with the local shell's folder, and the upload goes over a second `ssh` connection, under
+// which the tab's tmux client cannot be found. A "~" folder is kept as reported and resolved by the
+// host script against the server's $HOME.
 import * as os from 'os'
 import { cachedSshLookup } from './localSsh'
 import { currentSettings } from './settings'
+import { tmuxFolder } from './tmuxFolder'
 import type { PluginTab, SshTarget, Transport } from './types'
 
 /** Longest folder accepted, in characters. */
@@ -43,7 +56,16 @@ const MAX_SEQUENCE_BYTES = MAX_FOLDER_LENGTH * 12 + 512
 const ESC = 0x1b
 const BEL = 0x07
 const OSC_START = 0x5d // ']'
+const CSI_START = 0x5b // '['
 const ST_END = 0x5c // '\'
+const CAN = 0x18
+const SUB = 0x1a
+
+// An unfinished CSI sequence longer than this is dropped: a mode switch is a few bytes.
+const MAX_CSI_BYTES = 64
+
+/** The DEC private modes that switch to the alternate screen (47, 1047 and 1049, set with `CSI ? … h`). */
+const ALT_SCREEN_MODES = new Set([47, 1047, 1049])
 
 const CURRENT_DIR = Buffer.from('1337;CurrentDir=')
 const REMOTE_HOST = Buffer.from('1337;RemoteHost=')
@@ -112,18 +134,30 @@ function readPayload (payload: Buffer): Said | null {
     return null
 }
 
+/** Whether the bytes between `CSI` and a final `h` (`?1;1049`, …) set a mode that switches to the alternate screen. */
+function setsAltScreen (params: number[]): boolean {
+    if (params[0] !== 0x3f) { return false } // '?': DEC private modes
+    const text = Buffer.from(params.slice(1)).toString('latin1')
+    return /^[0-9;]*$/.test(text) && text.split(';').some(p => p !== '' && ALT_SCREEN_MODES.has(Number(p)))
+}
+
 /**
  * Finds folder reports in a byte stream fed in chunks of any size: a sequence split across chunks is
- * still recognised. Calls onReport for each usable report, in order. A RemoteHost names the machine
- * of the next CurrentDir only: it is forgotten once a report (usable or not) follows.
+ * still recognised. Calls onReport for each usable report, and onAltScreen for each switch to the
+ * alternate screen, in output order. A RemoteHost names the machine of the next CurrentDir only: it
+ * is forgotten once a report (usable or not) follows.
  */
 export class FolderReportParser {
-    private state: 'text' | 'esc' | 'osc' | 'osc-esc' = 'text'
+    private state: 'text' | 'esc' | 'osc' | 'osc-esc' | 'csi' = 'text'
     private payload: number[] = []
     private overflow = false
     private host: string | null = null
     private onReport: (report: FolderReport) => void
-    constructor (onReport: (report: FolderReport) => void) { this.onReport = onReport }
+    private onAltScreen: () => void
+    constructor (onReport: (report: FolderReport) => void, onAltScreen: () => void = () => {}) {
+        this.onReport = onReport
+        this.onAltScreen = onAltScreen
+    }
 
     feed (data: Uint8Array): void {
         let i = 0
@@ -139,19 +173,40 @@ export class FolderReportParser {
             const b = data[i++]
             switch (this.state) {
                 case 'esc':
-                    if (b === OSC_START) { this.startOsc() } else if (b !== ESC) { this.state = 'text' }
+                    this.afterEsc(b)
                     break
                 case 'osc':
                     if (b === BEL) { this.endOsc() } else if (b === ESC) { this.state = 'osc-esc' } else { this.collect(b) }
                     break
                 case 'osc-esc':
                     // ESC \ ends the sequence; ESC followed by anything else cancels it and starts a new escape.
-                    if (b === ST_END) { this.endOsc() } else if (b === OSC_START) { this.startOsc() } else { this.state = b === ESC ? 'esc' : 'text' }
+                    if (b === ST_END) { this.endOsc() } else { this.afterEsc(b) }
+                    break
+                case 'csi':
+                    // Parameter and intermediate bytes, then a final byte. ESC, CAN and SUB cancel the
+                    // sequence; other control characters inside it are executed by the terminal and skipped.
+                    if (b >= 0x40 && b <= 0x7e) { this.endCsi(b) } else if (b === ESC) { this.state = 'esc' } else if (b === CAN || b === SUB) { this.state = 'text' } else if (b >= 0x20) { this.collectCsi(b) }
                     break
             }
         }
     }
 
+    /** The byte after an ESC: an OSC or a CSI starts, ESC starts again, anything else ends the escape. */
+    private afterEsc (b: number): void {
+        if (b === OSC_START) { this.startOsc() } else if (b === CSI_START) { this.state = 'csi'; this.payload = []; this.overflow = false } else if (b !== ESC) { this.state = 'text' } else { this.state = 'esc' }
+    }
+    private collectCsi (b: number): void {
+        if (this.overflow) { return }
+        if (this.payload.length >= MAX_CSI_BYTES) { this.overflow = true; this.payload = []; return }
+        this.payload.push(b)
+    }
+    private endCsi (final: number): void {
+        this.state = 'text'
+        const params = this.overflow ? null : this.payload
+        this.payload = []
+        this.overflow = false
+        if (params && final === 0x68 && setsAltScreen(params)) { this.onAltScreen() } // 'h'
+    }
     private startOsc (): void { this.state = 'osc'; this.payload = []; this.overflow = false }
     private collect (b: number): void {
         if (this.overflow) { return }
@@ -172,7 +227,7 @@ export class FolderReportParser {
     }
 }
 
-/** The latest report of one session, with the `ssh` destination it came through (local tabs only). */
+/** The latest report of one session (null once the alternate screen came after it), with the `ssh` destination it came through (local tabs only). */
 interface FolderState {
     folder: string | null
     /** Local tabs: the destination of the `ssh` running when the report arrived, null when none ran. */
@@ -180,7 +235,7 @@ interface FolderState {
     /** Local tabs: the report waiting for its `ssh` lookup, and that lookup while it runs. */
     queued: string | null
     lookup: Promise<void> | null
-    /** Counts reports, so a lookup's result is kept only when no report came after it. */
+    /** Counts reports and alternate-screen switches, so a lookup's result is kept only when neither came after it. */
     seq: number
 }
 
@@ -203,7 +258,7 @@ export function isThisComputer (host: string): boolean {
  */
 export class TerminalFolderTracker {
     private state: FolderState = { folder: null, dest: null, queued: null, lookup: null, seq: 0 }
-    private parser = new FolderReportParser(report => this.report(report))
+    private parser = new FolderReportParser(report => this.report(report), () => this.altScreen())
     private tab: PluginTab
     private lookupSsh: (tab: PluginTab) => Promise<SshTarget | null>
 
@@ -216,15 +271,30 @@ export class TerminalFolderTracker {
     /** One chunk of session output. */
     feed (data: Uint8Array): void { this.parser.feed(data) }
 
+    /**
+     * The alternate screen (tmux, vim, less, …): the folder reported before it no longer says where
+     * the program on screen is, so it is forgotten until the next report. In a local tab a lookup
+     * still running for an earlier report is discarded too.
+     */
+    private altScreen (): void {
+        const s = this.state
+        s.folder = null
+        if (this.tab.sshSession) { return }
+        s.dest = null
+        s.queued = null
+        s.seq++
+    }
+
     private report ({ folder, host }: FolderReport): void {
         const s = this.state
         if (this.tab.sshSession) { s.folder = folder; return }
         s.seq++
-        // Local tab: a report naming no machine, or this computer, is the local shell's (or may be).
-        // Feature not in use: no process lookup on every prompt. Either way the folder becomes
-        // unknown (any earlier tag is stale now) until a prompt from the server, with it turned on.
-        if (host === null || isThisComputer(host) || !inUse()) { s.folder = null; s.dest = null; s.queued = null; return }
-        // Tag the report with the running ssh. One lookup at a time; the latest report wins.
+        // Local tab: a report naming this computer is the local shell's. Feature not in use: no
+        // process lookup on every prompt. Either way the folder becomes unknown (any earlier tag is
+        // stale now) until a prompt from the server, with it turned on.
+        if ((host !== null && isThisComputer(host)) || !inUse()) { s.folder = null; s.dest = null; s.queued = null; return }
+        // Tag the report (naming another machine, or none) with the running ssh: a report the local
+        // shell made itself finds none, and is never used. One lookup at a time; the latest report wins.
         s.queued = folder
         if (s.lookup) { return }
         s.lookup = (async () => {
@@ -242,13 +312,14 @@ export class TerminalFolderTracker {
 
 /**
  * The terminal's current folder for an upload over `transport`, or null when unknown: no report
- * since the session started, or (local tabs) the latest report came through another `ssh`, or none.
- * Over the tab's own SSH connection, with no report, Tabby's own answer for the tab is used (tomux).
+ * since the session started (or since the alternate screen), or (local tabs) the latest report came
+ * through another `ssh`, or none. Over the tab's own SSH connection, with no report, Tabby's own
+ * answer for the tab is used (tomux), and then the tab's own tmux client on the server.
  */
 export async function folderFor (tab: PluginTab, transport: Transport): Promise<string | null> {
     const s = states.get(tab)
     if (s) { while (s.lookup) { await s.lookup } } // the latest report's tag
-    if (transport.kind === 'tabby-ssh') { return s?.folder ?? tabWorkingDirectory(tab) }
+    if (transport.kind === 'tabby-ssh') { return s?.folder ?? await tabWorkingDirectory(tab) ?? await ownTmuxFolder(tab) }
     if (!s || s.folder === null) { return null }
     return s.dest !== null && s.dest === transport.target?.dest ? s.folder : null
 }
@@ -272,6 +343,12 @@ async function tabWorkingDirectory (tab: PluginTab): Promise<string | null> {
     } finally {
         clearTimeout(timer)
     }
+}
+
+/** The folder of the pane on screen in the tab's own tmux client (tmuxFolder.ts). Only over a built-in SSH tab's own connection: never in a local tab. */
+async function ownTmuxFolder (tab: PluginTab): Promise<string | null> {
+    const ssh = tab.sshSession?.ssh
+    return ssh && typeof ssh.openSessionChannel === 'function' ? tmuxFolder(ssh) : null
 }
 
 /** Why files went to the upload folder although the terminal's current folder was chosen. */

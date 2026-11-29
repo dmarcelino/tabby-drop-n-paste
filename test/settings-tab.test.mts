@@ -3,18 +3,16 @@ import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
-import os from 'node:os'
-import path from 'node:path'
 import { loadPlugin, type FakeConfig } from './helpers/load-plugin.mts'
-import { fakeTmux, runInFakeTmux, tempDir } from './helpers/fakes.mts'
+import { tempDir } from './helpers/fakes.mts'
 
 const { ngConfig, config } = loadPlugin()
 const angular = createRequire(import.meta.url)('./helpers/stubs/angular-core.cts') as { components: { cls: unknown, config: { template: string, styles?: string[] } }[] }
 
 type SettingsComponent = new (config: FakeConfig, platform?: { openExternal: (url: string) => void }) => {
     config: FakeConfig
-    setupGuideUrl: string
-    openSetupGuide: () => void
+    wikiUrl: string
+    openWiki: () => void
     defaultUploadDir: string
     defaultCleanupDays: string
     bashLine: string
@@ -25,8 +23,8 @@ type SettingsComponent = new (config: FakeConfig, platform?: { openExternal: (ur
 const Component = ngConfig.declarations![0] as SettingsComponent
 const { template, styles = [] } = angular.components.find(c => c.cls === Component)!.config
 
-/** The .form-line rows of the page, in order. */
-const rows = template.split('<div class="form-line">').slice(1)
+/** The .form-line rows of the page, in order, each from its opening tag. */
+const rows = template.split(/(?=<div class="form-line[" ])/).slice(1)
 /** The opening tag of the first `<name …>` element in `html`, attributes included. */
 const tag = (name: string, html = template): string => {
     const m = new RegExp(`<${name}\\b[^>]*>`).exec(html)
@@ -41,7 +39,12 @@ const optionsOf = (html: string): [string, string][] => [...html.matchAll(/<opti
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
 const hintBlock = (/<div class="alert alert-info shell-hint"[^>]*>[\s\S]*?\n<\/div>/.exec(template) ?? [''])[0]
 
-const [pasteRow, dropRow, uploadRow, cleanupRow] = rows
+const [uploadRow, pasteRow, dropRow, cleanupRow] = rows
+
+// Tabby's wiki page "Shell working directory reporting", verbatim.
+const WIKI_URL = 'https://github.com/Eugeny/tabby/wiki/Shell-working-directory-reporting'
+const WIKI_BASH = String.raw`export PS1="$PS1\[\e]1337;CurrentDir="'$(pwd)\a\]'`
+const WIKI_ZSH = String.raw`precmd () { echo -n "\x1b]1337;CurrentDir=$(pwd)\x07" }`
 
 test('is the component the Settings tab shows', () => {
     assert.equal(typeof Component, 'function')
@@ -56,10 +59,10 @@ test('keeps the injected ConfigService for the template, and the defaults for th
 })
 
 describe('Settings page in Tabby\'s Settings', () => {
-    test('opening the page: title, then Pasted files go to, Dropped files go to, Upload folder on the server, Delete uploads after … days', () => {
+    test('opening the page: title, then Upload folder on the server, Pasted files go to, Dropped files go to, Delete uploads after … days', () => {
         assert.match(template, /<h3>Drop &amp; Paste<\/h3>/)
         assert.equal(rows.length, 4)
-        assert.deepEqual(rows.map(titleOf), ['Pasted files go to', 'Dropped files go to', 'Upload folder on the server', 'Delete uploads after'])
+        assert.deepEqual(rows.map(titleOf), ['Upload folder on the server', 'Pasted files go to', 'Dropped files go to', 'Delete uploads after'])
         assert.match(pasteRow, /<select\b/)
         assert.match(dropRow, /<select\b/)
         assert.match(tag('input', uploadRow), /type="text"/)
@@ -109,7 +112,7 @@ describe('Shell setup hint', () => {
         assert.ok(hintBlock, 'no hint block')
         assert.match(/^<div[^>]*>/.exec(hintBlock)![0], /\*ngIf="showShellHint"/)
         const at = template.indexOf(hintBlock)
-        assert.ok(template.indexOf(dropRow) < at && at < template.indexOf(uploadRow))
+        assert.ok(template.indexOf('<select\n        class="form-control drop-target"') < at && at < template.indexOf(cleanupRow), 'between Dropped files go to and Delete uploads after')
     })
 
     test('hint appears when either dropdown is set to the terminal\'s current folder, and is hidden otherwise', () => {
@@ -122,105 +125,56 @@ describe('Shell setup hint', () => {
         assert.equal(set('upload-folder', 'off'), false, 'Upload folder and Off: no hint')
     })
 
-    test('gives the bash line for ~/.bashrc and the zsh line for ~/.zshrc, says they work in tmux, and says files go to the upload folder while the folder is unknown', () => {
-        assert.match(hintBlock, /bash, in ~\/\.bashrc:<\/span> <code>\{\{ bashLine \}\}<\/code>/)
+    test('gives Tabby\'s bash line for ~/.bash_profile and zsh line for ~/.zshrc, then says Already have it? Nothing to do.', () => {
+        assert.match(hintBlock, /bash, in ~\/\.bash_profile:<\/span> <code>\{\{ bashLine \}\}<\/code>/)
         assert.match(hintBlock, /zsh, in ~\/\.zshrc:<\/span> <code>\{\{ zshLine \}\}<\/code>/)
+        assert.match(hintBlock, /<strong>Already have it\? Nothing to do\.<\/strong>/)
         const text = textOf(hintBlock)
-        assert.match(text, /the shell on the server must report its folder/)
-        assert.match(text, /The lines work inside tmux too, with no tmux setting/)
-        assert.match(text, /In tomux tabs they write nothing, and tomux gives the folder/)
-        assert.match(text, /While the folder is unknown, files go to the upload folder/)
+        assert.match(text, /^For files to go to the terminal's current folder, the shell on the server must report its folder, with the line from Tabby's wiki for that shell: bash/)
+        assert.ok(text.indexOf('zshLine') < text.indexOf('Already have it? Nothing to do.'), 'the sentence comes after the lines')
     })
 
-    // The lines run for real, inside "tmux": a fake tmux answers `display` as the real one does,
-    // with the pane and window flags, the control-mode flag and the terminal tmux draws on, here the
-    // shell's fd 3. Each report names the server first: $USER and the machine's name.
-    describe('the shell lines, run inside tmux', () => {
+    test('the lines are those of Tabby\'s wiki, character for character', () => {
         const page = new Component(config)
-        const shells = [
-            { name: 'bash', line: () => page.bashLine, argv: ['bash', '--norc', '--noprofile', '-c'] },
-            { name: 'zsh', line: () => page.zshLine, argv: ['zsh', '-f', '-c'] },
-        ]
-        for (const shell of shells) {
-            const skip = spawnSync(shell.argv[0], ['-c', 'true']).status !== 0 && `${shell.name} is not installed`
-            /** Runs the line, then `cd <dir>; (exit 3); <hook>; echo $?` in a pane whose `tmux display` prints `answer`. */
-            const run = (answer: string, dir: string) => {
-                const hook = shell.name === 'bash' ? 'eval "$PROMPT_COMMAND"' : 'for f in $precmd_functions; do $f; done'
-                return runInFakeTmux(shell.argv, `eval "$LINE"\ncd "$DIR"; (exit 3); ${hook}; echo $?`, answer, { LINE: shell.line(), DIR: dir })
-            }
+        assert.equal(page.bashLine, WIKI_BASH)
+        assert.equal(page.zshLine, WIKI_ZSH)
+    })
 
-            test(`${shell.name}: the pane on screen reports the server's name and its folder to the terminal tmux draws on, and the exit status is kept`, { skip }, () => {
-                const dir = tempDir()
-                const r = run('110/dev/fd/3', dir)
-                assert.equal(r.terminal, `\x1b]1337;RemoteHost=${process.env.USER ?? ''}@${os.hostname()}\x07\x1b]1337;CurrentDir=${dir}\x07`)
-                assert.equal(r.args, 'display -p -t %7 #{pane_active}#{window_active}#{client_control_mode}#{client_tty}', 'asks about its own pane')
-                assert.equal(r.out, '3\n', 'the prompt still sees the last command\'s exit status')
-                assert.equal(r.err, '')
-            })
+    test('the hint mentions neither tmux nor tomux', () => {
+        assert.doesNotMatch(hintBlock, /tmux|tomux/i)
+    })
 
-            test(`${shell.name}: a pane in the background, a window in the background or a detached session reports nothing`, { skip }, () => {
-                for (const answer of ['010/dev/fd/3', '100/dev/fd/3', '000/dev/fd/3', '110', '']) {
-                    const r = run(answer, tempDir())
-                    assert.equal(r.terminal, '', JSON.stringify(answer))
-                    assert.equal(r.out, '3\n')
-                    assert.equal(r.err, '')
-                }
-            })
-
-            test(`${shell.name}: in tmux's control mode (tomux) nothing is written, even for the pane on screen`, { skip }, () => {
-                const r = run('111/dev/fd/3', tempDir())
-                assert.equal(r.terminal, '')
-                assert.equal(r.out, '3\n')
-                assert.equal(r.err, '')
-            })
-
-            test(`${shell.name}: a tmux too old to know the control-mode flag writes nothing`, { skip }, () => {
-                const r = run('11/dev/fd/3', tempDir())
-                assert.equal(r.terminal, '')
-                assert.equal(r.out, '3\n')
-                assert.equal(r.err, '')
-            })
+    test('the lines report the folder before each prompt', () => {
+        const dir = tempDir()
+        const bash = spawnSync('bash', ['--norc', '--noprofile', '-c', 'PS1="$ "; eval "$LINE"; cd "$DIR"; printf %s "${PS1@P}"'], { env: { ...process.env, LINE: WIKI_BASH, DIR: dir } })
+        if (bash.status === 0) {
+            // Some bash versions keep \[ \] as the \x01 \x02 markers in ${PS1@P}, others drop them.
+            assert.equal(bash.stdout.toString().replace(/[\x01\x02]/g, ''), `$ \x1b]1337;CurrentDir=${dir}\x07`, 'bash: the prompt holds the report')
+        } else {
+            assert.match(bash.stderr.toString(), /bad substitution/, 'only a bash older than 4.4 cannot expand the prompt')
         }
-
-        test('bash: the line keeps the PROMPT_COMMAND already set, and adds itself once however often ~/.bashrc is read', () => {
-            const r = spawnSync('bash', ['--norc', '--noprofile', '-c', 'PROMPT_COMMAND="history -a"; eval "$LINE"; eval "$LINE"; echo "$PROMPT_COMMAND"; export PROMPT_COMMAND; bash --norc --noprofile -c \'eval "$LINE"; echo "$PROMPT_COMMAND"\''], { env: { ...process.env, LINE: page.bashLine } })
-            assert.equal(r.stdout.toString(), '_tabby_cwd; history -a\n_tabby_cwd; history -a\n', 'read twice, then by a nested bash that inherits PROMPT_COMMAND')
-        })
-
-        test('zsh: the line adds its hook once however often ~/.zshrc is read', { skip: spawnSync('zsh', ['-c', 'true']).status !== 0 && 'zsh is not installed' }, () => {
-            const r = spawnSync('zsh', ['-f', '-c', 'eval "$LINE"; eval "$LINE"; print -r -- "${precmd_functions[*]}"'], { env: { ...process.env, LINE: page.zshLine } })
-            assert.equal(r.stdout.toString(), '_tabby_cwd\n')
-        })
-
-        for (const shell of shells) {
-            test(`${shell.name}: with set -u, outside or inside tmux, the line prints no error`, { skip: spawnSync(shell.argv[0], ['-c', 'true']).status !== 0 && `${shell.name} is not installed` }, () => {
-                const hook = shell.name === 'bash' ? 'eval "$PROMPT_COMMAND"' : 'for f in $precmd_functions; do $f; done'
-                const env: NodeJS.ProcessEnv = { ...process.env, LINE: shell.line() }
-                delete env.TMUX; delete env.TMUX_PANE; delete env.PROMPT_COMMAND
-                const outside = spawnSync(shell.argv[0], [...shell.argv.slice(1), `set -u; eval "$LINE"; (exit 3); ${hook}; echo $?`], { env })
-                assert.equal(outside.stderr.toString(), '')
-                assert.equal(outside.stdout.toString(), '3\n')
-                const inside = spawnSync(shell.argv[0], [...shell.argv.slice(1), `set -u; eval "$LINE"; TMUX=x; ${hook}; echo $?`], { env: { ...env, PATH: fakeTmux('11') + path.delimiter + process.env.PATH } })
-                assert.equal(inside.stderr.toString(), '', 'TMUX set, TMUX_PANE not')
-            })
-        }
+        const zsh = spawnSync('zsh', ['-f', '-c', 'eval "$LINE"; cd "$DIR"; precmd'], { env: { ...process.env, LINE: WIKI_ZSH, DIR: dir } })
+        if (zsh.error === undefined) { assert.equal(zsh.stdout.toString(), `\x1b]1337;CurrentDir=${dir}\x07`, 'zsh') }
     })
 })
 
-describe('Shell setup hint links to the setup guide', () => {
-    test('the hint keeps its bash and zsh lines and links to the guide, which opens in the system browser', () => {
-        const link = /<a\b[^>]*>([^<]*)<\/a>/.exec(hintBlock)
-        assert.ok(link, 'the hint has a link')
-        assert.equal(link[1].trim(), 'Setup guide: other shells, tmux and troubleshooting')
-        assert.match(link[0], /\(click\)="openSetupGuide\(\); \$event\.preventDefault\(\)"/)
+describe('Shell setup hint shows Tabby\'s wiki lines', () => {
+    test('the hint ends with a link to Tabby\'s wiki page, which opens in the system browser', () => {
+        const link = /<a\b[^>]*>([^<]*)<\/a>\s*<\/div>$/.exec(hintBlock)
+        assert.ok(link, 'the hint ends with a link')
+        assert.equal(link[1].trim(), 'Tabby wiki: Shell working directory reporting')
+        assert.match(link[0], /\(click\)="openWiki\(\); \$event\.preventDefault\(\)"/)
         assert.doesNotMatch(link[0], /target=/, 'never opened inside Tabby')
-        assert.match(hintBlock, /\{\{ bashLine \}\}/)
-        assert.match(hintBlock, /\{\{ zshLine \}\}/)
         const opened: string[] = []
         const page = new Component(config, { openExternal: url => { opened.push(url) } })
-        page.openSetupGuide()
-        assert.deepEqual(opened, ['https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/docs/terminal-folder-setup.md'])
-        assert.equal(page.setupGuideUrl, opened[0])
+        page.openWiki()
+        assert.deepEqual(opened, [WIKI_URL])
+        assert.equal(page.wikiUrl, WIKI_URL)
+    })
+
+    test('the hint links nowhere else', () => {
+        assert.equal([...hintBlock.matchAll(/<a\b/g)].length, 1)
+        assert.doesNotMatch(template, /terminal-folder-setup|setupGuide/)
     })
 })
 
@@ -251,9 +205,17 @@ describe('Upload folder on the server', () => {
         config.store.dropNPaste.uploadPath = ''
     })
 
-    test('the field fills its row, so the whole default path shows in the placeholder', () => {
+    test('long paths: the row is stacked, title and explanation first, then the field across the whole page', () => {
+        assert.match(/^<div[^>]*>/.exec(uploadRow)![0], /class="form-line form-line-stacked"/)
+        for (const row of [pasteRow, dropRow, cleanupRow]) { assert.match(row, /^<div class="form-line">/, titleOf(row)) }
+        assert.ok(uploadRow.indexOf('<div class="header">') < uploadRow.indexOf('<input'), 'the field comes after the header')
         assert.match(tag('input', uploadRow), /class="form-control upload-path"/)
-        assert.match(styles.join('\n'), /\.upload-path\s*\{[^}]*flex:\s*1 1 auto/)
+        const css = styles.join('\n')
+        assert.match(css, /\.form-line-stacked\s*\{[^}]*flex-direction:\s*column/)
+        assert.match(css, /\.form-line-stacked\s*\{[^}]*align-items:\s*stretch/)
+        assert.match(css, /\.upload-path\s*\{[^}]*width:\s*100%/)
+        assert.match(css, /\.upload-path\s*\{[^}]*margin-left:\s*0/)
+        assert.doesNotMatch(css, /\.upload-path\s*\{[^}]*flex:/, 'no flex growth: in a column it would stretch the field\'s height')
     })
 })
 

@@ -21,9 +21,13 @@ const fromServer = (folder: string, host = 'u@myserver') => remoteHost(host) + c
 /** The same line run by the local shell, on this computer. */
 const fromHere = (folder: string) => remoteHost(`me@${os.hostname()}`) + currentDir(folder)
 const sshProcess = (dest: string): ChildProcessInfo => ({ command: '/usr/bin/ssh', pid: 4242, arguments: [dest] })
+/** A built-in SSH tab's connection whose server runs no tmux of the tab's: the tmux query gets only its end line. */
+const noTmux = () => new FakeSshConnection({ stdout: 'end {TOKEN}\n' })
+/** A connection whose server answers the tmux query with `folder` as the pane's folder. */
+const tmuxIn = (folder: string, command = 'bash') => new FakeSshConnection({ stdout: `pane {TOKEN} ${command} {TOKEN} ${folder}\nend {TOKEN}\n`, close: false })
 
 /** A session middleware for `tab` (a built-in SSH tab by default), as Tabby would put on a new session. */
-function session (tab = new FakeTab({ ssh: new FakeSshConnection() })) {
+function session (tab = new FakeTab({ ssh: noTmux() })) {
     const mw = new DropNPasteMiddleware(tab)
     const terminal = (mw as unknown as { outputToTerminal: RecordingSubject }).outputToTerminal
     const feed = (...chunks: (string | Buffer)[]) => { for (const c of chunks) { mw.feedFromSession(Buffer.isBuffer(c) ? c : Buffer.from(c)) } }
@@ -172,7 +176,7 @@ describe('The folder is unknown until the server reports it', () => {
     })
 
     test('a tab without any session middleware yet: unknown', async () => {
-        assert.equal(await folderFor(new FakeTab({ ssh: new FakeSshConnection() }), BUILTIN), null)
+        assert.equal(await folderFor(new FakeTab({ ssh: noTmux() }), BUILTIN), null)
     })
 
     test('local tab: a report from the local shell, then ssh to a host that does not report: unknown for that host', async () => {
@@ -223,11 +227,40 @@ describe('The folder is unknown until the server reports it', () => {
         }
     })
 
-    test('local tab: a report naming no machine (Tabby\'s wiki line) is not used', async () => {
+    test('local tab: a report naming no machine (Tabby\'s wiki line) is tagged with the running ssh', async () => {
         const { tab } = localTab([sshProcess('myhost')])
         const { feed } = session(tab)
-        feed(fromServer('/srv/app'), currentDir('/srv/other'))
-        assert.equal(await folderFor(tab, overSsh('myhost')), null, 'the RemoteHost before the first report does not carry over')
+        feed(currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+        assert.equal(await folderFor(tab, overSsh('otherhost')), null)
+    })
+
+    test('local tab: a RemoteHost naming this computer does not carry over to a later report naming no machine', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        const { feed } = session(tab)
+        feed(fromHere('/Users/me'), currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+    })
+
+    test('local tab: the local shell\'s own report naming no machine (Tabby\'s wiki line), then ssh to a host that does not report: unknown', async () => {
+        const { tab, procs } = localTab([])
+        const { feed } = session(tab)
+        feed(currentDir('/Users/me/work')) // the local shell, running no ssh
+        await folderFor(tab, overSsh('myhost'))
+        procs.now = [sshProcess('myhost')]
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
+    })
+
+    test('local tab: after leaving ssh, the local prompt naming no machine is not used for a new ssh', async () => {
+        const { tab, procs } = localTab([sshProcess('myhost')])
+        const { feed } = session(tab)
+        feed(currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+        procs.now = [] // the local shell has reaped ssh before drawing its prompt
+        feed(currentDir('/Users/me/work'))
+        await folderFor(tab, overSsh('myhost'))
+        procs.now = [sshProcess('myhost')]
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
     })
 
     test('local tab: OSC 7 names its machine in the URL', async () => {
@@ -237,8 +270,8 @@ describe('The folder is unknown until the server reports it', () => {
         assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
         feed(`\x1b]7;file://${os.hostname()}/Users/me\x07`)
         assert.equal(await folderFor(tab, overSsh('myhost')), null)
-        feed('\x1b]7;file://myserver/srv/app\x07', '\x1b]7;file:///srv/x\x07')
-        assert.equal(await folderFor(tab, overSsh('myhost')), null, 'an empty host names no machine')
+        feed('\x1b]7;file:///srv/x\x07')
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/x', 'an empty host names no machine')
     })
 
     test('local tab: the server\'s name split across chunks, or followed by another OSC, still counts', async () => {
@@ -248,12 +281,12 @@ describe('The folder is unknown until the server reports it', () => {
         assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
     })
 
-    test('local tab: an unusable server name names no machine', async () => {
+    test('local tab: an unusable server name names no machine, so the report is tagged with the running ssh', async () => {
         for (const host of ['', 'u@', 'my host', 'a/b', 'x'.repeat(256), 'my\x01host']) {
             const { tab } = localTab([sshProcess('myhost')])
             const { feed } = session(tab)
             feed(remoteHost(host), currentDir('/srv/app'))
-            assert.equal(await folderFor(tab, overSsh('myhost')), null, JSON.stringify(host))
+            assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app', JSON.stringify(host))
         }
     })
 
@@ -277,7 +310,7 @@ describe('The folder is unknown until the server reports it', () => {
     })
 
     test('a new session (reconnect) forgets the folder until its shell reports one', async () => {
-        const tab = new FakeTab({ ssh: new FakeSshConnection() })
+        const tab = new FakeTab({ ssh: noTmux() })
         const first = session(tab)
         first.feed(currentDir('/srv/app'))
         assert.equal(await folderFor(tab, BUILTIN), '/srv/app')
@@ -348,18 +381,19 @@ describe('local tabs while the terminal\'s current folder is not used', () => {
 
 describe('With no report, a tab with its own SSH connection asks its session (tomux)', () => {
     /** A tomux-like tab: its own SSH connection, and a session that answers with the pane's folder. */
-    function tomuxTab (answer: () => Promise<string | null>, live = true) {
-        const tab = new FakeTab({ ssh: new FakeSshConnection() })
+    function tomuxTab (answer: () => Promise<string | null>, live = true, ssh = noTmux()) {
+        const tab = new FakeTab({ ssh })
         let asked = 0
         tab.session!.supportsWorkingDirectory = () => live
         tab.session!.getWorkingDirectory = () => { asked++; return answer() }
-        return { tab, asked: () => asked }
+        return { tab, ssh, asked: () => asked }
     }
 
-    test('the session\'s answer is used', async () => {
-        const { tab } = tomuxTab(async () => '/home/u/pane')
+    test('the session\'s answer is used, and tmux is not asked (tomux\'s own client is in control mode)', async () => {
+        const { tab, ssh } = tomuxTab(async () => '/home/u/pane', true, tmuxIn('/home/u/other'))
         session(tab)
         assert.equal(await folderFor(tab, BUILTIN), '/home/u/pane')
+        assert.equal(ssh.channels.length, 0)
     })
 
     test('it is asked even before any session middleware', async () => {
@@ -367,16 +401,17 @@ describe('With no report, a tab with its own SSH connection asks its session (to
         assert.equal(await folderFor(tab, BUILTIN), '/home/u/pane')
     })
 
-    test('a report from the shell wins, and the session is not asked', async () => {
-        const { tab, asked } = tomuxTab(async () => '/home/u/pane')
+    test('a report from the shell wins, and neither the session nor tmux is asked', async () => {
+        const { tab, ssh, asked } = tomuxTab(async () => '/home/u/pane', true, tmuxIn('/home/u/other'))
         const { feed } = session(tab)
         feed(currentDir('/srv/app'))
         assert.equal(await folderFor(tab, BUILTIN), '/srv/app')
         assert.equal(asked(), 0)
+        assert.equal(ssh.channels.length, 0)
     })
 
     test('Tabby\'s own SSH session is not asked: its folder is the report Tabby read, with "~" made local', async () => {
-        const tab = new FakeTab({ ssh: new FakeSshConnection() })
+        const tab = new FakeTab({ ssh: noTmux() })
         const s = tab.session! as typeof tab.session & { reportedCWD?: string }
         s.reportedCWD = '/Users/me/proj' // Tabby expanded "~/proj" with this computer's home folder
         s.supportsWorkingDirectory = () => !!s.reportedCWD
@@ -391,7 +426,7 @@ describe('With no report, a tab with its own SSH connection asks its session (to
         assert.equal(asked(), 0)
     })
 
-    test('an unusable answer, a failure or no answer within 2 seconds: unknown', async () => {
+    test('an unusable answer, a failure or no answer within 2 seconds, and no tmux client of the tab\'s: unknown', async () => {
         for (const answer of [async () => 'relative', async () => null, async () => { throw new Error('tmux gone') }, () => new Promise<string>(() => {})]) {
             const { tab } = tomuxTab(answer)
             assert.equal(await folderFor(tab, BUILTIN), null)
@@ -406,6 +441,186 @@ describe('With no report, a tab with its own SSH connection asks its session (to
         session(tab)
         assert.equal(await folderFor(tab, overSsh('myhost')), null)
         assert.equal(asked, 0)
+    })
+})
+
+describe('With no report, a built-in SSH tab asks its own tmux client', () => {
+    test('plain tmux, no setup: the folder of the pane on screen', async () => {
+        const { tab } = session(new FakeTab({ ssh: tmuxIn('/home/u/proj') }))
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/proj')
+    })
+
+    test('tmux started after a report: tmux\'s folder, not the one from before', async () => {
+        const ssh = tmuxIn('/var/log')
+        const { tab, feed } = session(new FakeTab({ ssh }))
+        feed(currentDir('/home/u/proj'))
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/proj')
+        assert.equal(ssh.channels.length, 0, 'no query while a report is known')
+        feed('tmux\r\n\x1b[?1049h')
+        assert.equal(await folderFor(tab, BUILTIN), '/var/log')
+        assert.equal(ssh.channels.length, 1)
+        assert.ok(ssh.channels[0].closed)
+    })
+
+    test('switching panes: each paste or drag asks again', async () => {
+        const ssh = tmuxIn('/a')
+        const { tab } = session(new FakeTab({ ssh }))
+        assert.equal(await folderFor(tab, BUILTIN), '/a')
+        ssh.behaviour = { stdout: 'pane {TOKEN} bash {TOKEN} /b\nend {TOKEN}\n', close: false }
+        assert.equal(await folderFor(tab, BUILTIN), '/b')
+    })
+
+    test('a pane running ssh: unknown', async () => {
+        const { tab } = session(new FakeTab({ ssh: tmuxIn('/home/u', 'ssh') }))
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('no tmux client of the tab\'s (none, several, or no tmux): unknown', async () => {
+        const { tab } = session()
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('an error on the server: unknown, and nothing is shown', async () => {
+        const tab = new FakeTab({ ssh: new FakeSshConnection({ stderr: 'sh: tmux: not found\n' }) })
+        session(tab)
+        assert.equal(await folderFor(tab, BUILTIN), null)
+        assert.deepEqual(tab.notes, [])
+    })
+
+    test('tmux that does not answer within 2 seconds: unknown, and the channel is closed', async () => {
+        const ssh = new FakeSshConnection({ close: false })
+        const tab = new FakeTab({ ssh })
+        const start = Date.now()
+        assert.equal(await folderFor(tab, BUILTIN), null)
+        assert.ok(Date.now() - start >= 1900, `${Date.now() - start} ms`)
+        assert.ok(ssh.channels[0].closed)
+        assert.deepEqual(tab.notes, [])
+    })
+
+    test('a built-in SSH tab whose connection is not ready: unknown, nothing asked', async () => {
+        const tab = new FakeTab({ sshSession: { ssh: null } })
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('never asked in a local tab', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        session(tab)
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
+        assert.equal(tab.sshSession, undefined)
+    })
+})
+
+describe('The alternate screen makes the folder unknown', () => {
+    beforeEach(() => useTerminalFolder())
+    afterEach(() => useConfig(null))
+
+    for (const mode of ['1049', '1047', '47']) {
+        test(`CSI ? ${mode} h after a report: unknown`, async () => {
+            const { tab, feed } = session()
+            feed(currentDir('/home/u/proj'), `\x1b[?${mode}h`)
+            assert.equal(await folderFor(tab, BUILTIN), null)
+        })
+    }
+
+    test('the mode among other parameters (ESC[?1;1049h): unknown', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), '\x1b[?1;1049h')
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('a sequence split across output chunks (ESC[?10 then 49h): unknown', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), '\x1b[?10', '49h')
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('a sequence split anywhere, even byte by byte: unknown', async () => {
+        const bytes = Buffer.from('x\x1b[?1049hy')
+        for (let cut = 1; cut < bytes.length; cut++) {
+            const { tab, feed } = session()
+            feed(currentDir('/home/u/proj'), bytes.subarray(0, cut), bytes.subarray(cut))
+            assert.equal(await folderFor(tab, BUILTIN), null, `cut at ${cut}`)
+        }
+    })
+
+    test('leaving the alternate screen, other modes and other sequences keep the folder', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), '\x1b[?1049l', '\x1b[?25h', '\x1b[1049h', '\x1b[?1048h', '\x1b[?10490h', '\x1b[?1049$p', '\x1b[1;31mred\x1b[0m', '\x1b[2J\x1b[H')
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/proj')
+    })
+
+    test('a sequence cancelled by ESC, CAN or SUB does not count, and the escape after ESC still does', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), '\x1b[?10\x18' + '49h', '\x1b[?10\x1a' + '49h')
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/proj')
+        feed('\x1b[?10\x1b[?1049h')
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('an endless CSI sequence is dropped without losing later switches', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), '\x1b[?' + '1;'.repeat(100) + '1049h')
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/proj', 'beyond the cap, the sequence is ignored')
+        feed('\x1b[?1049h')
+        assert.equal(await folderFor(tab, BUILTIN), null)
+    })
+
+    test('the switch is passed on unchanged', () => {
+        const { feed, terminal } = session()
+        const chunks = [Buffer.from(currentDir('/a')), Buffer.from('\x1b[?10'), Buffer.from('49h\x1b[H'), Buffer.from('\x1b[?1049l')]
+        feed(...chunks)
+        assert.deepEqual(terminal.values.map(v => Buffer.from(v as Buffer)), chunks)
+    })
+
+    test('tmux started after a report: the folder from before tmux is not kept', async () => {
+        const { tab, feed } = session()
+        feed(`u@host:~/proj$ ${currentDir('/home/u/proj')}`, 'tmux\r\n', '\x1b[?1049h\x1b[H\x1b[2J', 'u@host:~/proj$ cd /var/log\r\nu@host:/var/log$ ')
+        assert.notEqual(await folderFor(tab, BUILTIN), '/home/u/proj')
+    })
+
+    test('full-screen program: unknown until the next report, such as the prompt after it exits', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), 'vim notes.txt\r\n\x1b[?1049h')
+        assert.equal(await folderFor(tab, BUILTIN), null)
+        feed('\x1b[?1049l', currentDir('/home/u/proj'))
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/proj')
+    })
+
+    test('a report while the alternate screen is on is used', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/home/u/proj'), '\x1b[?1049h', currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, BUILTIN), '/srv/app')
+    })
+
+    test('a report and a switch in the same chunk are applied in order', async () => {
+        const { tab, feed } = session()
+        feed(currentDir('/a') + '\x1b[?1049h')
+        assert.equal(await folderFor(tab, BUILTIN), null)
+        feed('\x1b[?1049h' + currentDir('/b'))
+        assert.equal(await folderFor(tab, BUILTIN), '/b')
+    })
+
+    test('local tab: the switch makes the folder unknown for uploads over the running ssh', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        const { feed } = session(tab)
+        feed(currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+        feed('\x1b[?1049h')
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
+        feed(currentDir('/srv/app/src'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app/src')
+    })
+
+    test('local tab: an ssh lookup still running when the switch arrives does not bring the folder back', async () => {
+        const { tab } = localTab()
+        let release!: () => void
+        tab.session!.getChildProcesses = () => new Promise(resolve => { release = () => resolve([sshProcess('myhost')]) })
+        const { feed } = session(tab)
+        feed(currentDir('/srv/app'))
+        feed('\x1b[?1049h')
+        const pending = folderFor(tab, overSsh('myhost'))
+        release()
+        assert.equal(await pending, null)
     })
 })
 

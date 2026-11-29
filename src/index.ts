@@ -28,6 +28,7 @@ import { DEFAULT_UPLOAD_DIR, DropNPasteConfigProvider, currentSettings, useConfi
 import { DropNPasteSettingsComponent, DropNPasteSettingsTabProvider } from './settingsTab'
 import { DropNPasteDecorator } from './terminalDecorator'
 import { folderFor } from './terminalFolder'
+import { TMUX_FOLDER_SH, tmuxFolder } from './tmuxFolder'
 import { resolveTransport } from './transport'
 import { REMOTE_SH, remoteCommand, uploadViaSystemSsh } from './upload'
 
@@ -45,5 +46,5 @@ installDiagnostics()
 })
 export default class DropNPasteModule {}
 
-export { DropNPasteMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, remoteCommand, parseSshCommand, tokenizeCommandLine, findLocalSsh, cachedSshLookup, resolveTransport, uploadViaSystemSsh, DEFAULT_UPLOAD_DIR, currentSettings, useConfig, folderFor }
+export { DropNPasteMiddleware, collectItems, clipboardFilePaths, pasteItems, preparePaste, droppedItems, blobName, LimitError, REMOTE_SH, remoteCommand, parseSshCommand, tokenizeCommandLine, findLocalSsh, cachedSshLookup, resolveTransport, uploadViaSystemSsh, DEFAULT_UPLOAD_DIR, currentSettings, useConfig, folderFor, TMUX_FOLDER_SH, tmuxFolder }
 export type * from './types'

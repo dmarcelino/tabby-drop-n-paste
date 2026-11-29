@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import type {
     ChildProcessInfo, ClipboardLike, NotificationKind, Observer, PluginTab, SshChannel, SshConnection, Unsubscribable,
@@ -388,40 +388,6 @@ export function dragData (files: unknown[] = [], types?: string[]): FakeDragData
 
 export function tempDir (prefix = 'clip-test-'): string {
     return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
-}
-
-/** A new directory holding a fake `tmux` that records its arguments in `<dir>/args` and answers any command with `answer`. */
-export function fakeTmux (answer: string): string {
-    const bin = tempDir()
-    fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\necho "$@" > "${bin}/args"\nprintf '%s\\n' '${answer}'\n`, { mode: 0o755 })
-    return bin
-}
-
-/**
- * Runs `[...argv, script]` as a shell inside a tmux pane: a fake `tmux` (see fakeTmux) answers
- * `display` with `answer`, and the shell's fd 3 stands in for the terminal tmux draws on, so an
- * answer of `110/dev/fd/3` means "pane on screen, client attached, not in control mode". `env` is
- * added to the environment (LINE, DIR, …). Returns the shell's stdout and stderr, what reached the
- * terminal, and the arguments tmux was called with ('' when it was not called).
- */
-export function runInFakeTmux (argv: string[], script: string, answer: string, env: NodeJS.ProcessEnv = {}): { out: string, err: string, terminal: string, args: string } {
-    const bin = fakeTmux(answer)
-    // A file, not a pipe: Linux cannot open a socket through /dev/fd/3.
-    const terminal = path.join(bin, 'terminal')
-    const fd = fs.openSync(terminal, 'w')
-    try {
-        const r = spawnSync(argv[0], [...argv.slice(1), script], {
-            env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, TMUX: '/tmp/tmux-1000/default,1,0', TMUX_PANE: '%7', ...env },
-            stdio: ['ignore', 'pipe', 'pipe', fd],
-        })
-        const argsFile = path.join(bin, 'args')
-        return {
-            out: r.stdout.toString(),
-            err: r.stderr.toString(),
-            terminal: fs.readFileSync(terminal, 'utf8'),
-            args: fs.existsSync(argsFile) ? fs.readFileSync(argsFile, 'utf8').trim() : '',
-        }
-    } finally { fs.closeSync(fd) }
 }
 
 /** Resolve once `cond()` is true, checking on every turn of the event loop. */
