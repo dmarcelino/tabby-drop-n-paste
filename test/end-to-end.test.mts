@@ -41,7 +41,7 @@ test('tab.paste() with a copied folder and a PDF: one paste folder, both paths t
     assert.deepEqual(tab.inputs, [`${folder}/project '${folder}/spec sheet.pdf' `])
     assert.equal(fs.readFileSync(path.join(folder, 'project', 'lib', 'main.ts'), 'utf8'), 'export {}')
     assert.deepEqual(fs.readFileSync(path.join(folder, 'spec sheet.pdf')), fs.readFileSync(path.join(src, 'spec sheet.pdf')))
-    assert.deepEqual(tab.notesOf('notice'), ['2 items saved on host'])
+    assert.deepEqual(tab.notesOf('notice'), ['2 items saved on server'])
 })
 
 test('tab.paste() with a screenshot in a TUI: <folder>/clipboard.png as a bracketed paste', { skip }, async () => {
@@ -108,7 +108,7 @@ test('files dropped on the terminal: a folder, a file and a pathless image in on
     const folder = pasteFolders().find(f => fs.existsSync(path.join(f, 'dropped.png')))!
     assert.match(path.basename(folder), /^\d{8}-\d{6}-\d+$/)
     const bracketed = (p: string) => `\x1b[200~${p} \x1b[201~`
-    assert.deepEqual(tab.inputs, [[`${folder}/project`, `${folder}/spec sheet.pdf`, `${folder}/dropped.png`].map(bracketed).join('')])
+    assert.deepEqual(tab.inputs, [[`${folder}/project`, `${folder}/spec\\ sheet.pdf`, `${folder}/dropped.png`].map(bracketed).join('')])
     assert.equal(fs.readFileSync(path.join(folder, 'project', 'lib', 'main.ts'), 'utf8'), 'export {}')
     assert.deepEqual(fs.readFileSync(path.join(folder, 'spec sheet.pdf')), fs.readFileSync(path.join(src, 'spec sheet.pdf')))
     assert.deepEqual(fs.readFileSync(path.join(folder, 'dropped.png')), PNG)
@@ -117,7 +117,7 @@ test('files dropped on the terminal: a folder, a file and a pathless image in on
     drop([fakeFile('spec sheet.pdf', { path: path.join(src, 'spec sheet.pdf') })])
     await waitFor(() => tab.inputs.length === 2, { timeoutMs: 10000 })
     assert.equal(pasteFolders().length, before + 2, 'a second drop makes a second folder')
-    const second = /^\x1b\[200~(.+)\/spec sheet\.pdf \x1b\[201~$/.exec(tab.inputs[1])
+    const second = /^\x1b\[200~(.+)\/spec\\ sheet\.pdf \x1b\[201~$/.exec(tab.inputs[1])
     assert.ok(second, JSON.stringify(tab.inputs[1]))
     assert.notEqual(second[1], folder)
     assert.ok(fs.existsSync(path.join(second[1], 'spec sheet.pdf')))

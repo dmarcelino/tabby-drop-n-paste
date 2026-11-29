@@ -2,15 +2,19 @@ import { SessionMiddleware } from 'tabby-terminal'
 import { collectItems, getClipboard } from './clipboard'
 import { log } from './log'
 import { busyTabs, markHandled, pasteItems } from './paste'
+import { TerminalFolderTracker } from './terminalFolder'
 import { resolveTransport } from './transport'
 import type { ClipboardLike, PluginTab } from './types'
 
-// Ctrl+V sends 0x16 into the session on Windows/Linux (and Ctrl+V on macOS).
+// One per session, first on the session's middleware stack (DropNPasteDecorator.attachToSession):
+// - output from the session: watched for the shell's folder reports (terminalFolder.ts), passed on unchanged;
+// - input from the terminal: Ctrl+V sends 0x16 into the session on Windows/Linux (and Ctrl+V on macOS).
 export class DropNPasteMiddleware extends SessionMiddleware {
     tab: PluginTab
     getClipboard: () => ClipboardLike | null
     busy: boolean
     queue: Buffer[]
+    folder: TerminalFolderTracker
 
     constructor (tab: PluginTab, clipboardProvider?: () => ClipboardLike | null) {
         super()
@@ -18,6 +22,12 @@ export class DropNPasteMiddleware extends SessionMiddleware {
         this.getClipboard = clipboardProvider || getClipboard
         this.busy = false // only true while *this middleware* holds keystrokes during an upload
         this.queue = []
+        this.folder = new TerminalFolderTracker(tab) // a new session starts with the folder unknown
+    }
+
+    feedFromSession (data: Buffer): void {
+        try { this.folder.feed(data) } catch (e) { log('folder tracking error: ' + ((e as Error)?.stack || e)) }
+        super.feedFromSession(data)
     }
 
     feedFromTerminal (data: Buffer): void {

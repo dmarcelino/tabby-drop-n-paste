@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { FakeClipboard, FakeSshConnection, FakeTab, tempDir, tick, waitFor, type FakeTabOptions } from './helpers/fakes.mts'
 
-const { plugin, electron, createDecorator } = loadPlugin()
+const { plugin, electron, createDecorator, config } = loadPlugin()
 const { DropNPasteMiddleware } = plugin
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
 const hostOk = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /remote/p\n' })
@@ -154,7 +154,23 @@ describe('tab.paste()', () => {
         await tab.paste()
         assert.equal(tab.pasteCalls, 0)
         assert.deepEqual(tab.inputs, ['/remote/p/report.pdf '])
-        assert.deepEqual(tab.notesOf('notice'), ['Saved on host: /remote/p/report.pdf'])
+        assert.deepEqual(tab.notesOf('notice'), ['Saved on server: /remote/p/report.pdf'])
+    })
+
+    test('copied file with "Pasted files go to" the terminal\'s current folder: sends the reported folder and types the final path', async () => {
+        const dir = tempDir()
+        fs.writeFileSync(path.join(dir, 'report.pdf'), '%PDF')
+        electron.clipboard = FakeClipboard.withFiles([path.join(dir, 'report.pdf')], { text: 'report.pdf' })
+        const conn = new FakeSshConnection({ stdout: 'start {TOKEN}\nitem {TOKEN} report.pdf/report_2.pdf\nok {TOKEN} /home/u/proj\n' })
+        const tab = hooked({ ssh: conn })
+        new DropNPasteMiddleware(tab).feedFromSession(Buffer.from('\x1b]1337;CurrentDir=/home/u/proj\x07'))
+        config.store.dropNPaste.pasteTarget = 'terminal-folder'
+        try {
+            await tab.paste()
+        } finally { config.store.dropNPaste.pasteTarget = 'upload-folder' }
+        assert.match(conn.channels[0].execs[0], / 7 \/home\/u\/proj ''$/)
+        assert.deepEqual(tab.inputs, ['/home/u/proj/report_2.pdf '])
+        assert.deepEqual(tab.notesOf('notice'), ['Copied to /home/u/proj/report_2.pdf'])
     })
 
     test('copied files that no longer exist: normal paste', async () => {

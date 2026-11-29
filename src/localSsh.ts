@@ -85,6 +85,35 @@ export interface LocalSshDeps {
     agentSockOf?: (pid: number) => Promise<string | null>
 }
 
+/**
+ * findLocalSsh for tagging folder reports, which happens at every prompt: the command line of each
+ * ssh process is read once (it never changes) and kept while that process runs, and the agent socket
+ * is not looked up (only the destination is needed). One per tab.
+ */
+export function cachedSshLookup (deps: Pick<LocalSshDeps, 'commandLineOf'> = { commandLineOf }): (tab: PluginTab) => Promise<SshTarget | null> {
+    const lines = new Map<number, Promise<string>>()
+    return async tab => {
+        const asked = new Set<number>()
+        const result = await findLocalSsh(tab, {
+            commandLineOf: pid => {
+                asked.add(pid)
+                let line = lines.get(pid)
+                if (!line) {
+                    line = deps.commandLineOf(pid)
+                    lines.set(pid, line)
+                    line.catch(() => lines.delete(pid))
+                }
+                return line
+            },
+            agentSockOf: async () => null,
+        })
+        // findLocalSsh asks about every ssh process up to the one it uses: a pid it did not ask
+        // about has ended, or another ssh came first; either way it is read again when needed.
+        for (const pid of lines.keys()) { if (!asked.has(pid)) { lines.delete(pid) } }
+        return result
+    }
+}
+
 /** The `ssh` the local shell of this tab is currently running, as { prefix, dest }, or null. */
 export async function findLocalSsh (tab: PluginTab, deps: LocalSshDeps = { commandLineOf, agentSockOf }): Promise<SshTarget | null> {
     let procs: ChildProcessInfo[] = []
@@ -98,7 +127,10 @@ export async function findLocalSsh (tab: PluginTab, deps: LocalSshDeps = { comma
         }
         const parsed = parseSshCommand(tokens)
         if (parsed) {
-            if (!process.env.SSH_AUTH_SOCK || process.platform === 'darwin') { parsed.agentSock = await (deps.agentSockOf || agentSockOf)(p.pid) }
+            if (!process.env.SSH_AUTH_SOCK || process.platform === 'darwin') {
+                const sock = await (deps.agentSockOf || agentSockOf)(p.pid)
+                if (sock) { parsed.agentSock = sock }
+            }
             return parsed
         }
     }

@@ -58,14 +58,32 @@ export interface SshConnection {
 export interface SshTarget {
     prefix: string[]
     dest: string
-    agentSock?: string | null
+    agentSock?: string
+}
+
+/** Where one upload goes and how old paste folders the host's cleanup removes. */
+export interface UploadOptions {
+    /** The terminal's current folder to copy the items into, or '' for a new paste folder in the upload folder. */
+    target: string
+    /** Paste folders at least this many days old are removed; 0 removes none. */
+    cleanupDays: number
+}
+
+/** The host's reply to one upload. */
+export interface UploadReply {
+    /** Absolute path of the folder holding the items: the new paste folder, or the terminal's current folder. */
+    folder: string
+    /** Set when the terminal's current folder was asked for but the items went to the upload folder. */
+    fallback?: 'missing' | 'unwritable'
+    /** Terminal's current folder: the final name of each item, by its name in the archive (Unicode NFC). */
+    finals: Map<string, string>
 }
 
 export interface Transport {
     kind: 'tabby-ssh' | 'system-ssh'
     target?: SshTarget
-    /** Sends the archive and resolves with the absolute path of the paste folder on the host. */
-    upload: (archive: Archive) => Promise<string>
+    /** Sends the archive and resolves with the host's reply. */
+    upload: (archive: Archive, options: UploadOptions) => Promise<UploadReply>
 }
 
 export interface ChildProcessInfo {

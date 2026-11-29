@@ -8,12 +8,15 @@
 // running `ssh`: so the lookup starts when the drag enters the tab, and a drop that turns out not to be
 // uploadable is re-dispatched to Tabby as a synthetic `drop` with the same files.
 //
-// With drag and drop turned off in the settings, every handler steps aside: no overlay, no lookup,
-// and drops reach Tabby untouched. The setting is read on each event, so it applies to open tabs.
+// The overlay says where a drop will go (the upload folder, or the terminal's current folder when
+// "Dropped files go to" says so and the shell has reported it). With "Dropped files go to" set to Off,
+// every handler steps aside: no overlay, no lookup, and drops reach Tabby untouched. The setting is
+// read on each event, so it applies to open tabs.
 import * as fs from 'fs'
 import { log } from './log'
 import { busyTabs } from './paste'
 import { currentSettings } from './settings'
+import { destinationFor, type Destination } from './terminalFolder'
 import { resolveTransport } from './transport'
 import type { ClipItem, PluginTab, Transport } from './types'
 
@@ -74,6 +77,12 @@ function hostLabel (tab: PluginTab, tr: Transport): string {
     return name || 'the SSH host'
 }
 
+/** What the overlay says a drop will do. */
+function overlayText (host: string, destination: Destination): string {
+    if (destination.kind === 'terminal-folder') { return `Drop to copy into ${destination.folder} on ${host}` }
+    return destination.fallback ? `Drop to upload to ${host} (terminal's current folder unknown)` : `Drop to upload to ${host}`
+}
+
 const OVERLAY_STYLE: Partial<CSSStyleDeclaration> = {
     position: 'fixed',
     zIndex: '1000',
@@ -98,7 +107,8 @@ const OVERLAY_STYLE: Partial<CSSStyleDeclaration> = {
 // dragend reaching the page, so a drag with no dragover for this long counts as over.
 const DRAG_IDLE_MS = 1000
 
-interface DragLookup { promise: Promise<Transport | null>, done: boolean, result: Transport | null }
+/** The transport lookup started when a drag enters the tab; once done, also where a drop would go. */
+interface DragLookup { promise: Promise<Transport | null>, done: boolean, result: Transport | null, text: string }
 
 /**
  * Hooks drag-and-drop for one terminal tab whose host element is `tab.content.nativeElement`.
@@ -132,13 +142,20 @@ export function hookDrop (tab: PluginTab, upload: DropUpload): boolean {
     const updateOverlay = () => {
         if (depth <= 0) { hideOverlay(); return }
         if (busyTabs.has(tab)) { showOverlay('Upload in progress'); return }
-        if (lookup && lookup.done && lookup.result) { showOverlay(`Drop to upload to ${hostLabel(tab, lookup.result)}`); return }
+        if (lookup && lookup.done && lookup.result) { showOverlay(lookup.text); return }
         hideOverlay()
     }
     const startLookup = (): DragLookup => {
         if (!lookup) {
-            const l: DragLookup = { done: false, result: null, promise: resolveTransport(tab).catch(() => null) }
-            l.promise.then(tr => { l.done = true; l.result = tr; if (lookup === l) { updateOverlay() } })
+            const l: DragLookup = { done: false, result: null, text: '', promise: resolveTransport(tab).catch(() => null) }
+            l.promise
+                .then(async tr => {
+                    if (tr) { l.text = overlayText(hostLabel(tab, tr), await destinationFor(tab, tr, 'drop').catch((): Destination => ({ kind: 'upload-folder' }))) }
+                    l.done = true
+                    l.result = tr
+                    if (lookup === l) { updateOverlay() }
+                })
+                .catch(() => {})
             lookup = l
         }
         return lookup
@@ -153,7 +170,7 @@ export function hookDrop (tab: PluginTab, upload: DropUpload): boolean {
 
     // Turned off in the settings: end any drag in progress (removes its overlay) and step aside.
     const disabled = (): boolean => {
-        if (currentSettings().dragAndDrop) { return false }
+        if (currentSettings().dropTarget !== 'off') { return false }
         if (depth > 0 || lookup) { endDrag() }
         return true
     }

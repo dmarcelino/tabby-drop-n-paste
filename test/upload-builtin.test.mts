@@ -6,11 +6,14 @@ import path from 'node:path'
 import { Readable } from 'node:stream'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeChannel, FakeSshConnection, asTab, assertRemoteCommand, skipHostSleep, tempDir, tick, waitFor } from './helpers/fakes.mts'
-import type { Archive } from '../src/types.ts'
+import type { Archive, UploadOptions } from '../src/types.ts'
 
 const { resolveTransport, preparePaste, remoteCommand, useConfig } = loadPlugin().plugin
 const skip = process.platform === 'win32' && 'needs a POSIX sh'
-const upload = async (conn: FakeSshConnection, archive: Archive) => (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload(archive)
+const TO_UPLOAD_FOLDER: UploadOptions = { target: '', cleanupDays: 7 }
+const upload = async (conn: FakeSshConnection, archive: Archive, options = TO_UPLOAD_FOLDER) => (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!.upload(archive, options)
+/** The folder from the host's reply. */
+const uploadFolder = async (conn: FakeSshConnection, archive: Archive) => (await upload(conn, archive)).folder
 /** An archive double streaming `bytes` (the host is scripted, so the content does not matter). */
 const raw = (bytes: Buffer, size = bytes.length): Archive => ({ bytes: size, open: () => Readable.from([bytes]) })
 const realArchive = async (spec: Record<string, string | Buffer>) => {
@@ -29,7 +32,7 @@ describe('against a real sh', { skip }, () => {
         const bytes = Buffer.from('\x89PNG\r\n\x1a\n\x00\xff binary')
         const p = await realArchive({ 'shot.png': bytes, 'src/a.ts': 'a', 'src/lib/b.ts': 'b' })
         const conn = new FakeSshConnection('sh')
-        const folder = await upload(conn, p.archive)
+        const folder = await uploadFolder(conn, p.archive)
         assert.equal(path.dirname(folder), dir)
         assert.match(path.basename(folder), /^\d{8}-\d{6}-\d+$/)
         assert.deepEqual(fs.readFileSync(path.join(folder, 'shot.png')), bytes)
@@ -50,13 +53,44 @@ describe('against a real sh', { skip }, () => {
         const bytes = Buffer.alloc(100 * 1024, 7)
         const p = await realArchive({ 'big.bin': bytes })
         const conn = new FakeSshConnection('sh')
-        const folder = await upload(conn, p.archive)
+        const folder = await uploadFolder(conn, p.archive)
         const sizes = conn.channels[0].writes.map(w => w.length)
         assert.ok(sizes.slice(0, -1).every(s => s === 32768), `write sizes ${sizes}`)
         assert.ok(sizes[sizes.length - 1] <= 32768)
         assert.equal(sizes.reduce((a, b) => a + b, 0), await streamLength(p.archive))
         assert.ok(conn.channels[0].eofCalled)
         assert.deepEqual(fs.readFileSync(path.join(folder, 'big.bin')), bytes)
+    })
+
+    test('copies into the terminal\'s current folder and returns it with each item\'s final name', async () => {
+        const target = tempDir()
+        fs.writeFileSync(path.join(target, 'notes.txt'), 'old')
+        const p = await realArchive({ 'notes.txt': 'new', 'shot.png': 'png' })
+        const conn = new FakeSshConnection('sh')
+        const reply = await upload(conn, p.archive, { target, cleanupDays: 7 })
+        assert.equal(reply.folder, fs.realpathSync(target))
+        assert.equal(reply.fallback, undefined)
+        assert.deepEqual([...reply.finals].sort(), [['notes.txt', 'notes_2.txt'], ['shot.png', 'shot.png']])
+        assert.equal(fs.readFileSync(path.join(target, 'notes_2.txt'), 'utf8'), 'new')
+        assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, dir, { target })
+    })
+
+    test('a terminal folder ending in a space: the reply names it exactly', async () => {
+        const target = path.join(tempDir(), 'notes ')
+        fs.mkdirSync(target)
+        const reply = await upload(new FakeSshConnection('sh'), (await realArchive({ 'a.png': 'png' })).archive, { target, cleanupDays: 7 })
+        assert.equal(reply.folder, fs.realpathSync(target))
+        assert.ok(reply.folder.endsWith('notes '))
+        assert.ok(fs.existsSync(path.join(target, 'a.png')))
+    })
+
+    test('falls back to the upload folder when the terminal\'s current folder is gone, and says why', async () => {
+        const target = path.join(tempDir(), 'gone')
+        const reply = await upload(new FakeSshConnection('sh'), (await realArchive({ 'a.txt': 'a' })).archive, { target, cleanupDays: 7 })
+        assert.equal(path.dirname(reply.folder), dir)
+        assert.equal(reply.fallback, 'missing')
+        assert.equal(reply.finals.size, 0)
+        assert.ok(!fs.existsSync(target))
     })
 
     test('uses a new channel per upload and unsubscribes afterwards', async () => {
@@ -73,21 +107,6 @@ describe('against a real sh', { skip }, () => {
 })
 
 describe('host responses', () => {
-    test('parses the paste folder from "ok <token> <folder>", ignoring other output', async () => {
-        const conn = new FakeSshConnection({ stdout: 'motd noise\nok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
-        assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
-    })
-
-    test('completes on the host\'s reply without waiting for the channel to close, then closes it', async () => {
-        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n', close: false })
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const tooLate = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('still waiting for the channel to close after 2 s')), 2000) })
-        try {
-            assert.equal(await Promise.race([upload(conn, raw(Buffer.from('x'))), tooLate]), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
-        } finally { clearTimeout(timer) }
-        assert.ok(conn.channels[0].closeCalled, 'the plugin closes the upload channel itself')
-    })
-
     /** Rejects after 2 s: the upload must not wait for the channel to close. */
     const within2s = async <T,>(p: Promise<T>): Promise<T> => {
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -95,9 +114,58 @@ describe('host responses', () => {
         try { return await Promise.race([p, tooLate]) } finally { clearTimeout(timer) }
     }
 
+    test('parses the paste folder from "ok <token> <folder>", ignoring other output', async () => {
+        const conn = new FakeSshConnection({ stdout: 'motd noise\nok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
+        assert.equal(await uploadFolder(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
+    })
+
+    test('reads the item lines before "ok" as the final names, keyed by the archive name in NFC', async () => {
+        const decomposed = 'cafe\u0301.txt'
+        const conn = new FakeSshConnection({ stdout: `start {TOKEN}\nitem {TOKEN} notes.txt/notes_2.txt\nitem {TOKEN} ${decomposed}/${decomposed}\nok {TOKEN} /home/u/proj\n` })
+        const reply = await upload(conn, raw(Buffer.from('x')), { target: '/home/u/proj', cleanupDays: 7 })
+        assert.deepEqual(reply, { folder: '/home/u/proj', finals: new Map([['notes.txt', 'notes_2.txt'], ['caf\u00e9.txt', decomposed]]) })
+    })
+
+    test('a reply in terminal-folder mode completes the upload without waiting for the channel to close', async () => {
+        const conn = new FakeSshConnection({ stdout: 'start {TOKEN}\nitem {TOKEN} a.txt/a.txt\nok {TOKEN} /home/u/proj\n', close: false })
+        const reply = await within2s(upload(conn, raw(Buffer.from('x')), { target: '/home/u/proj', cleanupDays: 7 }))
+        assert.equal(reply.folder, '/home/u/proj')
+        assert.ok(conn.channels[0].closeCalled)
+    })
+
+    test('reads the fallback line before "ok"', async () => {
+        for (const reason of ['missing', 'unwritable'] as const) {
+            const conn = new FakeSshConnection({ stdout: `fallback {TOKEN} ${reason}\nstart {TOKEN}\nok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n` })
+            const reply = await upload(conn, raw(Buffer.from('x')), { target: '/tmp/build', cleanupDays: 7 })
+            assert.deepEqual(reply, { folder: '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42', fallback: reason, finals: new Map() })
+        }
+    })
+
+    test('ignores item and fallback lines of another upload', async () => {
+        const other = '0123456789abcdef0123456789abcdef'
+        const conn = new FakeSshConnection({ stdout: `fallback ${other} missing\nitem ${other} a.txt/a_9.txt\nitem {TOKEN} a.txt/a.txt\nok {TOKEN} /home/u/proj\n` })
+        const reply = await upload(conn, raw(Buffer.from('x')), { target: '/home/u/proj', cleanupDays: 7 })
+        assert.deepEqual(reply, { folder: '/home/u/proj', finals: new Map([['a.txt', 'a.txt']]) })
+    })
+
+    test('leaves the script\'s own lines out of an error', async () => {
+        const conn = new FakeSshConnection({ stdout: 'fallback {TOKEN} missing\nstart {TOKEN}\nitem {TOKEN} a.txt/a.txt\n', stderr: 'tar: Unexpected EOF in archive\n' })
+        await assert.rejects(upload(conn, raw(Buffer.from('x'))), { message: 'tar: Unexpected EOF in archive' })
+    })
+
+    test('completes on the host\'s reply without waiting for the channel to close, then closes it', async () => {
+        const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n', close: false })
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const tooLate = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('still waiting for the channel to close after 2 s')), 2000) })
+        try {
+            assert.equal(await Promise.race([uploadFolder(conn, raw(Buffer.from('x'))), tooLate]), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
+        } finally { clearTimeout(timer) }
+        assert.ok(conn.channels[0].closeCalled, 'the plugin closes the upload channel itself')
+    })
+
     test('completes on the reply even when stderr without a newline arrives just before it', async () => {
         const conn = new FakeSshConnection({ close: false })
-        const p = upload(conn, raw(Buffer.from('x')))
+        const p = uploadFolder(conn, raw(Buffer.from('x')))
         await waitFor(() => conn.channels.length === 1 && conn.channels[0].eofCalled)
         const ch = conn.channels[0]
         ch.extendedData$.next([1, new Uint8Array(Buffer.from('tar: warning: ignoring unknown extended header keyword'))])
@@ -112,12 +180,17 @@ describe('host responses', () => {
         ch.write = async (chunk: Uint8Array) => { await write(chunk); ch.data$.next(new Uint8Array(Buffer.from(`ok ${ch.token} /home/u/p\n`))) }
         ch.eof = async () => { ch.eofCalled = true; throw new Error('channel closing') }
         const ssh = { openSessionChannel: async () => ({}), activateChannel: async () => ch }
-        assert.equal(await within2s(upload(ssh as unknown as FakeSshConnection, raw(Buffer.from('x')))), '/home/u/p')
+        assert.equal(await within2s(uploadFolder(ssh as unknown as FakeSshConnection, raw(Buffer.from('x')))), '/home/u/p')
+    })
+
+    test('keeps a folder ending in a space exactly as the host printed it', async () => {
+        const conn = new FakeSshConnection({ stdout: 'start {TOKEN}\nitem {TOKEN} a.png/a.png\nok {TOKEN} /home/u/notes \r\n' })
+        assert.equal(await uploadFolder(conn, raw(Buffer.from('x'))), '/home/u/notes ')
     })
 
     test('keeps spaces in the folder path', async () => {
         const conn = new FakeSshConnection({ stdout: 'ok {TOKEN} /home/me/My Pastes/20260101-120000-42\n' })
-        assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/me/My Pastes/20260101-120000-42')
+        assert.equal(await uploadFolder(conn, raw(Buffer.from('x'))), '/home/me/My Pastes/20260101-120000-42')
     })
 
     test('fails with the host output when there is no "ok" line', async () => {
@@ -141,7 +214,7 @@ describe('host responses', () => {
         await assert.rejects(upload(new FakeSshConnection({ stdout: 'start {TOKEN}\n' + other }), raw(Buffer.from('x'))), { message: 'the host\'s reply was lost; the upload may have reached the host' })
         // A leftover reply, then this upload's own.
         const conn = new FakeSshConnection({ stdout: other + 'ok {TOKEN} /home/u/.cache/tabby-drop-n-paste/20260101-120000-42\n' })
-        assert.equal(await upload(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
+        assert.equal(await uploadFolder(conn, raw(Buffer.from('x'))), '/home/u/.cache/tabby-drop-n-paste/20260101-120000-42')
     })
 
     test('reports a lost reply when the host started but its reply never came, and the sh hint when there was no output at all', async () => {
@@ -263,10 +336,10 @@ describe('upload path from the settings', () => {
         await upload(conn, raw(Buffer.from('x')))
         assert.equal(conn.channels[0].execs.length, 1)
         assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '/data/my uploads')
-        assert.ok(conn.channels[0].execs[0].endsWith(" '/data/my uploads'"), 'quoted, after the token')
+        assert.ok(conn.channels[0].execs[0].endsWith(" '/data/my uploads'"), 'quoted, the last argument')
     })
 
-    test('the exec is the script with the token alone when no upload path is set', async () => {
+    test('the exec passes \'\' for the upload path when none is set', async () => {
         setPath('   ')
         const conn = okHost()
         await upload(conn, raw(Buffer.from('x')))
@@ -278,10 +351,26 @@ describe('upload path from the settings', () => {
         const conn = okHost()
         const transport = (await resolveTransport(asTab({ sshSession: { ssh: conn } })))!
         setPath('/later')
-        await transport.upload(raw(Buffer.from('x')))
+        await transport.upload(raw(Buffer.from('x')), TO_UPLOAD_FOLDER)
         assert.equal(conn.channels[0].execs.length, 1)
         assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '/later')
     })
+
+    test('the exec carries the cleanup age and the terminal\'s current folder it is given', async () => {
+        setPath('')
+        const conn = okHost()
+        await upload(conn, raw(Buffer.from('x')), { target: '/home/u/my proj', cleanupDays: 30 })
+        assertRemoteCommand(conn.channels[0].execs[0], remoteCommand, '', { target: '/home/u/my proj', cleanupDays: 30 })
+    })
+
+    for (const [label, bad, why] of [['a newline', '/home/u/a\nb', 'a control character'], ['a carriage return', '/home/u/a\rb', 'a control character'], ['a backslash', '/home/u/a\\b', 'a backslash']]) {
+        test(`a terminal folder with ${label} is refused before any channel is opened`, async () => {
+            setPath('')
+            const conn = okHost()
+            await assert.rejects(upload(conn, raw(Buffer.from('x')), { target: bad, cleanupDays: 7 }), new RegExp(`the terminal's current folder contains ${why}`))
+            assert.equal(conn.channels.length, 0)
+        })
+    }
 
     for (const [label, bad, why] of [
         ['a newline', '/data/a\nb', 'a control character'], ['a tab', '/data/a\tb', 'a control character'], ['DEL', '/data/a\x7fb', 'a control character'],

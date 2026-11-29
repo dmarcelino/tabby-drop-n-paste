@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { loadPlugin, type RecordingSubject } from './helpers/load-plugin.mts'
 import { FakeClipboard, FakeSshConnection, FakeTab, waitFor } from './helpers/fakes.mts'
 
-const { DropNPasteMiddleware } = loadPlugin().plugin
+const { DropNPasteMiddleware, useConfig } = loadPlugin().plugin
 const CTRL_V = Buffer.from([0x16])
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47])
 const hostOk = () => new FakeSshConnection({ stdout: 'ok {TOKEN} /remote/p\n' })
@@ -41,6 +41,19 @@ test('replaces Ctrl+V with the uploaded path when the clipboard has an image', a
     assert.equal(mw.busy, true)
     await waitFor(() => !mw.busy)
     assert.deepEqual(sent(), ['/remote/p/clipboard.png '])
+})
+
+test('Ctrl+V with "Pasted files go to" the terminal\'s current folder: uses the folder this session reported and types the final path', async () => {
+    const conn = new FakeSshConnection({ stdout: 'start {TOKEN}\nitem {TOKEN} clipboard.png/clipboard_2.png\nok {TOKEN} /srv/app\n' })
+    const { mw, sent } = setup({ tab: new FakeTab({ ssh: conn }) })
+    mw.feedFromSession(Buffer.from('\x1b]1337;CurrentDir=/srv/app\x07'))
+    useConfig({ store: { dropNPaste: { pasteTarget: 'terminal-folder' } } })
+    try {
+        mw.feedFromTerminal(CTRL_V)
+        await waitFor(() => !mw.busy)
+    } finally { useConfig(null) }
+    assert.match(conn.channels[0].execs[0], / 7 \/srv\/app ''$/)
+    assert.deepEqual(sent(), ['/srv/app/clipboard_2.png '])
 })
 
 test('holds keystrokes typed during the upload and sends them after the path, in order', async () => {

@@ -561,16 +561,17 @@ describe('overlay while busy (4.2)', () => {
     })
 })
 
-describe('drag and drop turned off in the settings', () => {
+/** Sets "Dropped files go to" in the config the decorators were given, and sets it back to the upload folder when the test ends. */
+const setDropTarget = (t: TestContext | null, value: 'upload-folder' | 'terminal-folder' | 'off') => {
+    config.store.dropNPaste.dropTarget = value
+    if (t) { t.after(() => setDropTarget(null, 'upload-folder')) }
+}
+
+describe('"Dropped files go to" Off', () => {
     const file = () => fakeFile('report.pdf', { path: report })
-    /** Sets the toggle in the config the decorators were given, and turns it back on when the test ends. */
-    const setDragAndDrop = (t: TestContext | null, on: boolean) => {
-        config.store.dropNPaste.dragAndDrop = on
-        if (t) { t.after(() => setDragAndDrop(null, true)) }
-    }
 
     test('a drop on a built-in SSH tab reaches Tabby unchanged: nothing uploaded, no notification', async (t) => {
-        setDragAndDrop(t, false)
+        setDropTarget(t, 'off')
         const conn = hostOk()
         const { tab, tabby } = hooked(t, { ssh: conn })
         const ev = dropOn(tab.textarea, [file()])
@@ -586,7 +587,7 @@ describe('drag and drop turned off in the settings', () => {
     })
 
     test('dragging over an SSH tab shows no overlay and does not take the dragover', async (t) => {
-        setDragAndDrop(t, false)
+        setDropTarget(t, 'off')
         const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
         drag('dragenter', tab.host, [file()])
         const over = drag('dragover', tab.host, [file()])
@@ -597,7 +598,7 @@ describe('drag and drop turned off in the settings', () => {
     })
 
     test('the transport is never looked up', async (t) => {
-        setDragAndDrop(t, false)
+        setDropTarget(t, 'off')
         const { tab, tabby } = hooked(t, sshTabRunning('user@myhost'))
         let lookups = 0
         const original = tab.session!.getChildProcesses!
@@ -608,13 +609,13 @@ describe('drag and drop turned off in the settings', () => {
         assert.equal(tabby.length, 1)
     })
 
-    test('turned back on, the same tab and listeners upload again', async (t) => {
-        setDragAndDrop(t, false)
+    test('set back to the upload folder, the same tab and listeners upload again', async (t) => {
+        setDropTarget(t, 'off')
         const conn = hostOk()
         const { tab, tabby } = hooked(t, { ssh: conn })
         dropOn(tab.textarea, [file()])
         assert.equal(tabby.length, 1)
-        setDragAndDrop(null, true)
+        setDropTarget(null, 'upload-folder')
         const ev = dropOn(tab.textarea, [file()])
         assert.ok(claimed(ev))
         await waitFor(() => tab.inputs.length === 1)
@@ -624,21 +625,115 @@ describe('drag and drop turned off in the settings', () => {
 
     test('turned off mid-drag, the overlay goes on the next dragover', async (t) => {
         const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
-        t.after(() => setDragAndDrop(null, true))
+        t.after(() => setDropTarget(null, 'upload-folder'))
         drag('dragenter', tab.host, [file()])
         await waitFor(() => !!overlayOf(tab))
-        setDragAndDrop(null, false)
+        setDropTarget(null, 'off')
         drag('dragover', tab.host, [file()])
         assert.equal(overlayOf(tab), undefined)
     })
 
     test('pastes still upload', async (t) => {
-        setDragAndDrop(t, false)
+        setDropTarget(t, 'off')
         electron.clipboard = FakeClipboard.withFiles([report])
         const conn = hostOk()
         const { tab } = hooked(t, { ssh: conn })
         await tab.paste()
         assert.equal(conn.channels.length, 1)
         assert.deepEqual(tab.inputs, ['/remote/p/report.pdf '])
+    })
+})
+
+describe('"Dropped files go to" the terminal\'s current folder', () => {
+    const PROJ = '/home/u/proj'
+    const file = () => fakeFile('shot.png', { path: report })
+    /** The shell in `tab` reports `dir`, seen by the plugin's session middleware. */
+    const reportFolder = (tab: FakeTab, dir: string) => new plugin.DropNPasteMiddleware(tab).feedFromSession(Buffer.from(`\x1b]1337;CurrentDir=${dir}\x07`))
+
+    test('overlay with the upload folder chosen: "Drop to upload to <host>", even with a reported folder', async (t) => {
+        const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
+        reportFolder(tab, PROJ)
+        drag('dragenter', tab.host, [file()])
+        await waitFor(() => !!overlayOf(tab))
+        assert.equal(overlayOf(tab)!.textContent, 'Drop to upload to myhost')
+    })
+
+    test('overlay with the folder known: "Drop to copy into <folder> on <host>"', async (t) => {
+        setDropTarget(t, 'terminal-folder')
+        const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
+        reportFolder(tab, PROJ)
+        drag('dragenter', tab.host, [file()])
+        await waitFor(() => !!overlayOf(tab))
+        assert.equal(overlayOf(tab)!.textContent, 'Drop to copy into /home/u/proj on myhost')
+    })
+
+    test('overlay with the folder unknown: "Drop to upload to <host> (terminal\'s current folder unknown)"', async (t) => {
+        setDropTarget(t, 'terminal-folder')
+        const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })
+        drag('dragenter', tab.host, [file()])
+        await waitFor(() => !!overlayOf(tab))
+        assert.equal(overlayOf(tab)!.textContent, 'Drop to upload to myhost (terminal\'s current folder unknown)')
+    })
+
+    test('overlay for a local tab running ssh, with the remote shell\'s folder', async (t) => {
+        setDropTarget(t, 'terminal-folder')
+        const { tab } = hooked(t, sshTabRunning('user@myhost'))
+        reportFolder(tab, '/srv/app')
+        drag('dragenter', tab.host, [file()])
+        await waitFor(() => !!overlayOf(tab))
+        assert.equal(overlayOf(tab)!.textContent, 'Drop to copy into /srv/app on user@myhost')
+    })
+
+    test('a drop lands in the terminal\'s current folder and that path is typed', { skip: posixOnly }, async (t) => {
+        setDropTarget(t, 'terminal-folder')
+        const proj = tempDir()
+        const { tab } = hooked(t, { ssh: new FakeSshConnection('sh') })
+        reportFolder(tab, proj)
+        const ev = dropOn(tab.textarea, [fakeFile('shot.png', { path: report })])
+        assert.ok(claimed(ev))
+        await waitFor(() => tab.inputs.length === 1)
+        const real = fs.realpathSync(proj)
+        assert.deepEqual(tab.inputs, [`${real}/report.pdf `])
+        assert.equal(fs.readFileSync(path.join(proj, 'report.pdf'), 'utf8'), '%PDF-1.7')
+        assert.deepEqual(tab.notesOf('notice'), [`Copied to ${real}/report.pdf`])
+    })
+
+    test('a drop with the folder unknown goes to a new drop folder in the upload folder, with the notice', { skip: posixOnly }, async (t) => {
+        setDropTarget(t, 'terminal-folder')
+        const { tab } = hooked(t, { ssh: new FakeSshConnection('sh') })
+        dropOn(tab.textarea, [fakeFile('report.pdf', { path: report })])
+        await waitFor(() => tab.inputs.length === 1)
+        const typed = tab.inputs[0].trim()
+        assert.equal(fs.realpathSync(path.dirname(path.dirname(typed))), fs.realpathSync(uploads))
+        assert.match(path.basename(path.dirname(typed)), /^\d{8}-\d{6}-\d+$/)
+        assert.deepEqual(tab.notesOf('info'), [`Saved in the upload folder: ${typed}\nThe terminal's current folder is unknown: see Settings > Drop & Paste.`])
+    })
+
+    test('a dropped file already in the terminal\'s current folder arrives as notes_2.txt; the existing one is unchanged', { skip: posixOnly }, async (t) => {
+        setDropTarget(t, 'terminal-folder')
+        const proj = tempDir()
+        fs.writeFileSync(path.join(proj, 'notes.txt'), 'already here')
+        const { tab } = hooked(t, { ssh: new FakeSshConnection('sh') })
+        reportFolder(tab, proj)
+        dropOn(tab.textarea, [fakeFile('notes.txt', { path: notes })])
+        await waitFor(() => tab.inputs.length === 1)
+        assert.deepEqual(tab.inputs, [`${fs.realpathSync(proj)}/notes_2.txt `])
+        assert.equal(fs.readFileSync(path.join(proj, 'notes.txt'), 'utf8'), 'already here')
+        assert.equal(fs.readFileSync(path.join(proj, 'notes_2.txt'), 'utf8'), 'notes')
+    })
+})
+
+describe('two dropped files with the same name', () => {
+    test('arrive as notes.txt and notes_2.txt', { skip: posixOnly }, async (t) => {
+        const other = path.join(tempDir(), 'notes.txt')
+        fs.writeFileSync(other, 'other notes')
+        const { tab } = hooked(t, { ssh: new FakeSshConnection('sh') })
+        dropOn(tab.textarea, [fakeFile('notes.txt', { path: notes }), fakeFile('notes.txt', { path: other })])
+        await waitFor(() => tab.inputs.length === 1)
+        const [first, second] = tab.inputs[0].trim().split(' ')
+        assert.equal(path.dirname(first), path.dirname(second))
+        assert.deepEqual([path.basename(first), path.basename(second)], ['notes.txt', 'notes_2.txt'])
+        assert.equal(fs.readFileSync(first, 'utf8'), 'notes')
+        assert.equal(fs.readFileSync(second, 'utf8'), 'other notes')
     })
 })

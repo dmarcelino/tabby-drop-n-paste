@@ -142,7 +142,7 @@ describe('control characters in names', { skip: process.platform === 'win32' && 
     test('a renamed item can still get a duplicate suffix', async () => {
         const d = files({ 'a\nb.txt': '1', 'a_b.txt': '2' })
         const p = await preparePaste([item(path.join(d, 'a_b.txt')), item(path.join(d, 'a\nb.txt'))])
-        assert.deepEqual(p.names, ['a_b.txt', 'a_b (2).txt'])
+        assert.deepEqual(p.names, ['a_b.txt', 'a_b_2.txt'])
     })
 })
 
@@ -168,7 +168,7 @@ describe('shell syntax in names', () => {
 
     test('a renamed name can still get a duplicate suffix', async () => {
         const d = files({ 'a$b.txt': '1', 'a_b.txt': '2' })
-        assert.deepEqual((await preparePaste([item(path.join(d, 'a_b.txt')), item(path.join(d, 'a$b.txt'))])).names, ['a_b.txt', 'a_b (2).txt'])
+        assert.deepEqual((await preparePaste([item(path.join(d, 'a_b.txt')), item(path.join(d, 'a$b.txt'))])).names, ['a_b.txt', 'a_b_2.txt'])
     })
 })
 
@@ -177,30 +177,53 @@ describe('duplicate top-level names', () => {
         const a = files({ '.tabby-drop-n-paste': 'mine' })
         const b = files({ '.TABBY-DROP-N-PASTE': 'also mine' }) // a separate folder: one name on a case-insensitive disk
         const p = await preparePaste([item(path.join(a, '.tabby-drop-n-paste')), item(path.join(b, '.TABBY-DROP-N-PASTE'))])
-        assert.deepEqual(p.names, ['.tabby-drop-n-paste (2)', '.TABBY-DROP-N-PASTE (3)'])
+        assert.deepEqual(p.names, ['.tabby-drop-n-paste_2', '.TABBY-DROP-N-PASTE_3'])
     })
 
-    test('the later items get " (2)", " (3)" before the extension', async () => {
+    test('the later items get "_2", "_3" before the extension', async () => {
         const dirs = [files({ 'notes.txt': '1' }), files({ 'notes.txt': '2' }), files({ 'notes.txt': '3' })]
         const p = await preparePaste(dirs.map(d => item(path.join(d, 'notes.txt'))))
-        assert.deepEqual(p.names, ['notes.txt', 'notes (2).txt', 'notes (3).txt'])
-        assert.deepEqual(paths(await listArchive(p.archive)), ['notes.txt', 'notes (2).txt', 'notes (3).txt'])
+        assert.deepEqual(p.names, ['notes.txt', 'notes_2.txt', 'notes_3.txt'])
+        assert.deepEqual(paths(await listArchive(p.archive)), ['notes.txt', 'notes_2.txt', 'notes_3.txt'])
     })
 
     test('names without an extension, dotfiles and folders get the suffix at the end', async () => {
         const a = files({ Makefile: '', '.env': '', 'src/x': '' })
         const b = files({ Makefile: '', '.env': '', 'src/y': '' })
         const p = await preparePaste(['Makefile', '.env', 'src'].flatMap(n => [item(path.join(a, n)), item(path.join(b, n))]))
-        assert.deepEqual(p.names, ['Makefile', 'Makefile (2)', '.env', '.env (2)', 'src', 'src (2)'])
-        assert.deepEqual(paths(await listArchive(p.archive)), ['Makefile', 'Makefile (2)', '.env', '.env (2)', 'src/', 'src/x', 'src (2)/', 'src (2)/y'])
+        assert.deepEqual(p.names, ['Makefile', 'Makefile_2', '.env', '.env_2', 'src', 'src_2'])
+        assert.deepEqual(paths(await listArchive(p.archive)), ['Makefile', 'Makefile_2', '.env', '.env_2', 'src/', 'src/x', 'src_2/', 'src_2/y'])
     })
 
-    test('a generated name never collides with a real one (real names lose their parentheses)', async () => {
-        const a = files({ 'a.txt': '', 'a (2).txt': '' })
+    test('a name with several dots gets the suffix before its last extension only', async () => {
+        const a = files({ 'archive.tar.gz': '1' })
+        const b = files({ 'archive.tar.gz': '2' })
+        const p = await preparePaste([item(path.join(a, 'archive.tar.gz')), item(path.join(b, 'archive.tar.gz'))])
+        assert.deepEqual(p.names, ['archive.tar.gz', 'archive.tar_2.gz'])
+    })
+
+    test('a name already ending in _<number> gets the suffix added, never its number changed', async () => {
+        const a = files({ 'report_2.pdf': '1' })
+        const b = files({ 'report_2.pdf': '2' })
+        const p = await preparePaste([item(path.join(a, 'report_2.pdf')), item(path.join(b, 'report_2.pdf'))])
+        assert.deepEqual(p.names, ['report_2.pdf', 'report_2_2.pdf'])
+    })
+
+    test('no generated name holds a space or a parenthesis', async () => {
+        const names = ['notes.txt', 'Makefile', '.env', 'archive.tar.gz', 'src']
+        const dirs = [1, 2, 3].map(() => files(Object.fromEntries(names.map(n => [n, '']))))
+        const p = await preparePaste(dirs.flatMap(d => names.map(n => item(path.join(d, n)))))
+        assert.equal(new Set(p.names).size, names.length * 3)
+        for (const n of p.names) { assert.doesNotMatch(n, /[ ()]/, n) }
+    })
+
+    test('a generated name never collides with a real one', async () => {
+        const a = files({ 'a.txt': '', 'a_2.txt': '' })
         const b = files({ 'a.txt': '' })
-        const p = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(a, 'a (2).txt')), item(path.join(b, 'a.txt'))])
-        assert.equal(new Set(p.names).size, 3)
-        assert.deepEqual(p.names, ['a.txt', 'a _2_.txt', 'a (2).txt'])
+        const p = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(a, 'a_2.txt')), item(path.join(b, 'a.txt'))])
+        assert.deepEqual(p.names, ['a.txt', 'a_2.txt', 'a_3.txt'])
+        const later = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(b, 'a.txt')), item(path.join(a, 'a_2.txt'))])
+        assert.deepEqual(later.names, ['a.txt', 'a_2.txt', 'a_2_2.txt'])
     })
 
     test('names differing only in case are duplicates (a case-insensitive host would merge them); each keeps its spelling', async () => {
@@ -208,8 +231,8 @@ describe('duplicate top-level names', () => {
         const b = files({ 'notes.txt': '2' })
         const c = files({ 'NOTES.TXT': '3' })
         const p = await preparePaste([item(path.join(a, 'Notes.txt')), item(path.join(b, 'notes.txt')), item(path.join(c, 'NOTES.TXT'))])
-        assert.deepEqual(p.names, ['Notes.txt', 'notes (2).txt', 'NOTES (3).TXT'])
-        assert.deepEqual(paths(await listArchive(p.archive)), ['Notes.txt', 'notes (2).txt', 'NOTES (3).TXT'])
+        assert.deepEqual(p.names, ['Notes.txt', 'notes_2.txt', 'NOTES_3.TXT'])
+        assert.deepEqual(paths(await listArchive(p.archive)), ['Notes.txt', 'notes_2.txt', 'NOTES_3.TXT'])
     })
 
     test('names differing only in Unicode normalisation are duplicates', async () => {
@@ -218,14 +241,14 @@ describe('duplicate top-level names', () => {
         const a = files({ [composed]: '1' })
         const b = files({ [decomposed]: '2' })
         const p = await preparePaste([item(path.join(a, composed)), item(path.join(b, decomposed))])
-        assert.deepEqual(p.names, [composed, 'café (2).txt'])
+        assert.deepEqual(p.names, [composed, 'café_2.txt'])
     })
 
-    test('a generated name never collides with a real one ignoring case either (real names lose their parentheses)', async () => {
-        const a = files({ 'a.txt': '', 'A (2).txt': '' })
+    test('a generated name never collides with a real one ignoring case either', async () => {
+        const a = files({ 'a.txt': '', 'A_2.txt': '' })
         const b = files({ 'A.TXT': '' })
-        const p = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(a, 'A (2).txt')), item(path.join(b, 'A.TXT'))])
-        assert.deepEqual(p.names, ['a.txt', 'A _2_.txt', 'A (2).TXT'])
+        const p = await preparePaste([item(path.join(a, 'a.txt')), item(path.join(a, 'A_2.txt')), item(path.join(b, 'A.TXT'))])
+        assert.deepEqual(p.names, ['a.txt', 'A_2.txt', 'A_3.TXT'])
         assert.equal(new Set(p.names.map(n => n.toLowerCase())).size, 3)
     })
 })
@@ -310,16 +333,16 @@ describe('dropped content without a local path (blobs)', () => {
 
     test('two blobs with the same name get unique names and keep their own contents', async () => {
         const p = await preparePaste([blob('image.png', 'first'), blob('image.png', 'second')])
-        assert.deepEqual(p.names, ['image.png', 'image (2).png'])
-        assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['image.png', 'first'], ['image (2).png', 'second']])
+        assert.deepEqual(p.names, ['image.png', 'image_2.png'])
+        assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['image.png', 'first'], ['image_2.png', 'second']])
         await p.cleanup()
     })
 
     test('a blob, pixels and a file from disk land in the same archive, in drop order', async () => {
         const d = files({ 'notes.txt': 'from disk' })
         const p = await preparePaste([item(path.join(d, 'notes.txt')), blob('clipboard.png', 'blob'), { kind: 'pixels', png: () => Buffer.from('pixels') }])
-        assert.deepEqual(p.names, ['notes.txt', 'clipboard.png', 'clipboard (2).png'])
-        assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['notes.txt', 'from disk'], ['clipboard.png', 'blob'], ['clipboard (2).png', 'pixels']])
+        assert.deepEqual(p.names, ['notes.txt', 'clipboard.png', 'clipboard_2.png'])
+        assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['notes.txt', 'from disk'], ['clipboard.png', 'blob'], ['clipboard_2.png', 'pixels']])
         await p.cleanup()
     })
 
@@ -418,17 +441,17 @@ describe('dropped content without a local path (blobs)', () => {
             assert.equal(blobName('dir/', 'image/gif'), 'dropped.gif')
         })
 
-        test('an unnamed blob is uploaded as dropped.png, and a second one as dropped (2).png', async () => {
+        test('an unnamed blob is uploaded as dropped.png, and a second one as dropped_2.png', async () => {
             const p = await preparePaste([blob('', 'a', { type: 'image/png' }), blob('', 'b', { type: 'image/png' })])
-            assert.deepEqual(p.names, ['dropped.png', 'dropped (2).png'])
+            assert.deepEqual(p.names, ['dropped.png', 'dropped_2.png'])
             assert.deepEqual(paths(await listArchive(p.archive)), p.names)
             await p.cleanup()
         })
 
         test('shell syntax and control characters in a blob name are made typeable like other top-level names', async () => {
             const p = await preparePaste([blob('x;$(touch pwned)\x1b.png', 'x'), blob('x___touch pwned__.png', 'y')])
-            assert.deepEqual(p.names, ['x___touch pwned__.png', 'x___touch pwned__ (2).png'])
-            assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['x___touch pwned__.png', 'x'], ['x___touch pwned__ (2).png', 'y']])
+            assert.deepEqual(p.names, ['x___touch pwned__.png', 'x___touch pwned___2.png'])
+            assert.deepEqual((await contentsOf(p.archive)).map(([n, b]) => [n, b.toString()]), [['x___touch pwned__.png', 'x'], ['x___touch pwned___2.png', 'y']])
             await p.cleanup()
         })
     })

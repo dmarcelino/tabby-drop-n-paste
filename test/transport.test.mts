@@ -4,8 +4,51 @@ import { loadPlugin } from './helpers/load-plugin.mts'
 import { FakeSshConnection, asTab } from './helpers/fakes.mts'
 import type { Archive, ChildProcessInfo } from '../src/types.ts'
 
-const { findLocalSsh, resolveTransport } = loadPlugin().plugin
+const { findLocalSsh, cachedSshLookup, resolveTransport } = loadPlugin().plugin
 const tabWith = (procs: ChildProcessInfo[]) => asTab({ session: { getChildProcesses: async () => procs } })
+
+// The lookup that tags each folder report in a local tab: it runs at every prompt, so on macOS and
+// Windows (where Tabby gives no arguments) it must not start a process each time.
+describe('cachedSshLookup', () => {
+    const counting = (lines: Record<number, string>) => {
+        const seen: number[] = []
+        return { seen, commandLineOf: async (pid: number) => { seen.push(pid); if (!(pid in lines)) { throw new Error('gone') } return lines[pid] } }
+    }
+
+    test('reads the command line of an ssh process once, however many prompts follow, and never its agent socket', async () => {
+        const reads = counting({ 7: `ssh -J jump 'my host'` })
+        const lookup = cachedSshLookup(reads)
+        const tab = tabWith([{ command: 'ssh', pid: 7 }])
+        for (let i = 0; i < 3; i++) { assert.deepEqual(await lookup(tab), { prefix: ['-J', 'jump'], dest: 'my host' }) }
+        assert.deepEqual(reads.seen, [7])
+    })
+
+    test('forgets an ssh process once it is gone, so a new process with the same pid is read again', async () => {
+        const lines: Record<number, string> = { 7: 'ssh alpha' }
+        const reads = counting(lines)
+        const lookup = cachedSshLookup(reads)
+        const procs: ChildProcessInfo[] = [{ command: 'ssh', pid: 7 }]
+        const tab = asTab({ session: { getChildProcesses: async () => procs } })
+        assert.equal((await lookup(tab))?.dest, 'alpha')
+        procs.length = 0
+        assert.equal(await lookup(tab), null)
+        procs.push({ command: 'ssh', pid: 7 })
+        lines[7] = 'ssh beta'
+        assert.equal((await lookup(tab))?.dest, 'beta')
+        assert.deepEqual(reads.seen, [7, 7])
+    })
+
+    test('reads again after a failed read', async () => {
+        const lines: Record<number, string> = {}
+        const reads = counting(lines)
+        const lookup = cachedSshLookup(reads)
+        const tab = tabWith([{ command: 'ssh', pid: 9 }])
+        assert.equal(await lookup(tab), null)
+        lines[9] = 'ssh gamma'
+        assert.equal((await lookup(tab))?.dest, 'gamma')
+        assert.deepEqual(reads.seen, [9, 9])
+    })
+})
 
 describe('findLocalSsh', () => {
     let savedSock: string | undefined
@@ -72,7 +115,7 @@ describe('resolveTransport', () => {
     test('builtin SSH tab that is not connected yet fails the upload', async () => {
         const tr = await resolveTransport(asTab({ sshSession: {} }))
         assert.equal(tr?.kind, 'tabby-ssh')
-        await assert.rejects(tr!.upload({} as Archive), /SSH session not ready/)
+        await assert.rejects(tr!.upload({} as Archive, { target: '', cleanupDays: 7 }), /SSH session not ready/)
     })
 
     test('local tab running ssh uploads through a second system ssh', async () => {
