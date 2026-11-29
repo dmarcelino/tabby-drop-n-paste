@@ -647,8 +647,8 @@ describe('"Dropped files go to" Off', () => {
 describe('"Dropped files go to" the terminal\'s current folder', () => {
     const PROJ = '/home/u/proj'
     const file = () => fakeFile('shot.png', { path: report })
-    /** The shell in `tab` reports `dir`, seen by the plugin's session middleware. */
-    const reportFolder = (tab: FakeTab, dir: string) => new plugin.DropNPasteMiddleware(tab).feedFromSession(Buffer.from(`\x1b]1337;CurrentDir=${dir}\x07`))
+    /** The shell in `tab` reports its server and `dir` (the settings page's line), seen by the plugin's session middleware. */
+    const reportFolder = (tab: FakeTab, dir: string) => new plugin.DropNPasteMiddleware(tab).feedFromSession(Buffer.from(`\x1b]1337;RemoteHost=u@myserver\x07\x1b]1337;CurrentDir=${dir}\x07`))
 
     test('overlay with the upload folder chosen: "Drop to upload to <host>", even with a reported folder', async (t) => {
         const { tab } = hooked(t, { ssh: hostOk(), profile: { options: { host: 'myhost' } } })

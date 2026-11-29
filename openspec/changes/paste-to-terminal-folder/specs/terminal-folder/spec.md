@@ -3,9 +3,9 @@
 ### Requirement: The folder reported by the shell is tracked per tab
 For each terminal tab, the system SHALL keep the folder most recently reported by the program running in it, from either of these sequences in the terminal output, ended by BEL or by ESC `\`:
 - `ESC ] 1337 ; CurrentDir=<folder>`, the folder taken as written;
-- `ESC ] 7 ; file://<hostname>/<path>`, the folder being `/<path>` with `%XX` escapes decoded, and the hostname ignored.
+- `ESC ] 7 ; file://<hostname>/<path>`, the folder being `/<path>` with `%XX` escapes decoded, and the report naming the machine `<hostname>` (none when empty).
 
-A later report SHALL replace an earlier one. A sequence split across several chunks of output SHALL be recognised. Each tab SHALL have its own folder.
+An `ESC ] 1337 ; RemoteHost=<user>@<host>` sequence SHALL name the machine of the next `CurrentDir` report only, `<host>` being the part after the last `@`; a host that is empty, longer than 255 characters, or contains whitespace, a control character, `/` or `\` SHALL name no machine. A later report SHALL replace an earlier one. A sequence split across several chunks of output SHALL be recognised. Each tab SHALL have its own folder.
 
 #### Scenario: Prompt hook reports the folder
 - **WHEN** the shell in an SSH tab prints `ESC]1337;CurrentDir=/home/u/proj BEL` as part of its prompt
@@ -18,6 +18,10 @@ A later report SHALL replace an earlier one. A sequence split across several chu
 #### Scenario: The user changes folder
 - **WHEN** the shell reports `/home/u/proj`, the user runs `cd src`, and the next prompt reports `/home/u/proj/src`
 - **THEN** the terminal's current folder is `/home/u/proj/src`
+
+#### Scenario: Report naming its machine
+- **WHEN** the shell prints `ESC]1337;RemoteHost=u@myserver BEL ESC]1337;CurrentDir=/srv/app BEL`
+- **THEN** the terminal's current folder is `/srv/app`, reported by `myserver`
 
 #### Scenario: Report split across output chunks
 - **WHEN** a report arrives as `ESC]1337;Curr` in one chunk of output and `entDir=/srv/app BEL` in the next
@@ -53,7 +57,7 @@ The system SHALL NOT remove or alter reports in the terminal output: Tabby and t
 - **THEN** Tabby receives the same bytes
 
 ### Requirement: The folder is unknown until the server reports it
-The terminal's current folder SHALL be unknown until a report arrives, and SHALL be forgotten when the tab's session is replaced (a reconnect or a restarted shell). The system SHALL NOT use Tabby's own working directory of the tab, nor any folder taken from the local computer. In a local tab, a folder reported while the shell was not running `ssh`, or while it was running `ssh` to another destination, belongs to that other machine and SHALL NOT be used for uploads over the current `ssh`.
+The terminal's current folder SHALL be unknown until a report arrives, and SHALL be forgotten when the tab's session is replaced (a reconnect or a restarted shell). The system SHALL NOT use any folder taken from the local computer. In a local tab, a report SHALL be used only when it names a machine other than this computer (its first label, ignoring case, differs from that of the local hostname and from `localhost`); any other report SHALL make the folder unknown. In a local tab, a folder reported while the shell was not running `ssh`, or while it was running `ssh` to another destination, belongs to that other machine and SHALL NOT be used for uploads over the current `ssh`.
 
 #### Scenario: Shell that does not report
 - **WHEN** an SSH tab is open and its shell never reports a folder
@@ -64,9 +68,36 @@ The terminal's current folder SHALL be unknown until a report arrives, and SHALL
 - **THEN** the terminal's current folder is unknown for uploads to `myhost`
 
 #### Scenario: Local tab running ssh to a host that reports
-- **WHEN** a local tab runs `ssh myhost` and the shell on `myhost` reports `/srv/app`
+- **WHEN** a local tab runs `ssh myhost` and the shell on `myhost` reports `RemoteHost=u@myserver` and `CurrentDir=/srv/app`
 - **THEN** the terminal's current folder for uploads to `myhost` is `/srv/app`
+
+#### Scenario: Local prompt right after exit
+- **WHEN** a local tab ran `ssh myhost`, which reported `/srv/app`, the user runs `exit`, and the local shell reports this computer's name and `/Users/me/work` while the exiting `ssh` still shows as a child process
+- **THEN** the terminal's current folder is unknown for uploads to `myhost`
+
+#### Scenario: Local tab with a report naming no machine
+- **WHEN** a local tab runs `ssh myhost` and the shell on `myhost` reports only `CurrentDir=/srv/app` (Tabby's wiki line)
+- **THEN** the terminal's current folder is unknown for uploads to `myhost`
 
 #### Scenario: Reconnect
 - **WHEN** an SSH tab reported `/srv/app`, the connection drops, and Tabby reconnects the tab
 - **THEN** the terminal's current folder is unknown until the new shell reports one
+
+### Requirement: With no report, a tab with its own SSH connection asks its session
+When an upload goes over the tab's own SSH connection and no report has arrived since the session started, the system SHALL use the folder the tab's session gives through Tabby's `getWorkingDirectory()`, provided the session says it can answer (`supportsWorkingDirectory()`), it answers within 2 seconds, and the answer passes the checks of "Unusable reports are ignored". Otherwise the folder SHALL be unknown. A report from the shell SHALL take precedence. The session SHALL NOT be asked in a local tab.
+
+#### Scenario: tomux tab with no line on the server
+- **WHEN** a tomux tab's pane is in `/home/u/proj` on the server and its shell does not report its folder
+- **THEN** the terminal's current folder is `/home/u/proj`
+
+#### Scenario: Shell report and session answer
+- **WHEN** the shell in a tab with its own SSH connection reported `/srv/app` and the tab's session would answer `/home/u`
+- **THEN** the terminal's current folder is `/srv/app`
+
+#### Scenario: Session that does not answer in time
+- **WHEN** a tomux tab's shell does not report its folder and tomux does not answer within 2 seconds
+- **THEN** the terminal's current folder is unknown
+
+#### Scenario: Local tab
+- **WHEN** a local tab runs `ssh myhost`, no report has arrived, and Tabby's session would answer the local shell's folder
+- **THEN** the terminal's current folder is unknown for uploads to `myhost`

@@ -191,6 +191,8 @@ export interface FakeTabOptions {
 export interface FakeSession {
     middleware: unknown[]
     getChildProcesses?: () => Promise<ChildProcessInfo[]>
+    supportsWorkingDirectory?: () => boolean
+    getWorkingDirectory?: () => Promise<string | null>
 }
 
 /**

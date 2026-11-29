@@ -9,17 +9,21 @@ import { ConfigService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { DEFAULT_CLEANUP_DAYS, DEFAULT_UPLOAD_DIR } from './settings'
 
-// The shell function the bash and zsh lines define, run before every prompt. Outside tmux it writes
-// the folder report to the terminal. tmux drops such reports (its allow-passthrough would open the
-// way to every program's output), so inside tmux the function writes the report straight to the
-// terminal tmux draws on, and only while its pane is the one on screen: the active pane of the
-// active window of an attached session. tmux keeps filtering everything else. The exit status of
-// the last command is kept for the prompt, and a missing or old tmux writes nothing. It works under
-// `set -u`, and reading the startup file again (or a nested bash inheriting PROMPT_COMMAND) does not
-// add the hook twice.
-const REPORT_FOLDER = '_tabby_cwd() { local s=$? t=/dev/tty; if [ -n "${TMUX-}" ]; then '
-    + 't=$(tmux display -p -t "${TMUX_PANE-}" \'#{pane_active}#{window_active}#{client_tty}\' 2>/dev/null); t=${t#11}; fi; '
-    + 'case $t in /dev/*) { printf \'\\e]1337;CurrentDir=%s\\a\' "$PWD" > "$t"; } 2>/dev/null;; esac; return $s; }'
+// The shell function the bash and zsh lines define, run before every prompt. It reports the
+// server's name and then its folder (iTerm2's RemoteHost and CurrentDir sequences): in a local tab
+// running `ssh`, the name tells the server's reports from the local shell's. Outside tmux it writes
+// the report to the terminal. tmux drops such reports (its allow-passthrough would open the way to
+// every program's output), so inside tmux the function writes the report straight to the terminal
+// tmux draws on, and only while its pane is the one on screen: the active pane of the active window
+// of an attached session. tmux keeps filtering everything else. In tmux's control mode (tomux, or
+// iTerm2's `tmux -CC`) that terminal carries tmux's own protocol, so nothing is written: tomux gives
+// the folder itself. The exit status of the last command is kept for the prompt, and a missing or
+// old tmux writes nothing. It works under `set -u`, and reading the startup file again (or a nested
+// bash inheriting PROMPT_COMMAND) does not add the hook twice. `hostVar` is the shell's variable for
+// the machine's name: $HOSTNAME in bash, $HOST in zsh.
+const reportFolder = (hostVar: string): string => '_tabby_cwd() { local s=$? t=/dev/tty; if [ -n "${TMUX-}" ]; then '
+    + 't=$(tmux display -p -t "${TMUX_PANE-}" \'#{pane_active}#{window_active}#{client_control_mode}#{client_tty}\' 2>/dev/null); t=${t#110}; fi; '
+    + `case $t in /dev/*) { printf '\\e]1337;RemoteHost=%s@%s\\a\\e]1337;CurrentDir=%s\\a' "\${USER-}" "$${hostVar}" "$PWD" > "$t"; } 2>/dev/null;; esac; return $s; }`
 
 // Tabby's own settings markup (an <h3>, then .form-line rows with a .title and a .description).
 // The text and number fields stay empty until the user types: the default shows as the input's
@@ -67,8 +71,8 @@ export const SETTINGS_TEMPLATE = `
     <div class="shell-line"><span class="shell-file">zsh, in ~/.zshrc:</span> <code>{{ zshLine }}</code></div>
     <p>
         The lines work inside tmux too, with no tmux setting: only the pane on screen reports its
-        folder. While the folder is unknown, files go to the upload folder instead, and the
-        notification says so.
+        folder. In tomux tabs they write nothing, and tomux gives the folder. While the folder is
+        unknown, files go to the upload folder instead, and the notification says so.
     </p>
 </div>
 
@@ -130,9 +134,9 @@ export class DropNPasteSettingsComponent {
     readonly defaultUploadDir = DEFAULT_UPLOAD_DIR
     readonly defaultCleanupDays = String(DEFAULT_CLEANUP_DAYS)
     /** Makes bash report its folder on every prompt. */
-    readonly bashLine = `${REPORT_FOLDER}; [[ ";\${PROMPT_COMMAND-};" == *";_tabby_cwd;"* ]] || PROMPT_COMMAND="_tabby_cwd\${PROMPT_COMMAND:+; $PROMPT_COMMAND}"`
+    readonly bashLine = `${reportFolder('HOSTNAME')}; [[ ";\${PROMPT_COMMAND-};" == *";_tabby_cwd;"* ]] || PROMPT_COMMAND="_tabby_cwd\${PROMPT_COMMAND:+; $PROMPT_COMMAND}"`
     /** Makes zsh report its folder before every prompt. */
-    readonly zshLine = `${REPORT_FOLDER}; autoload -Uz add-zsh-hook; add-zsh-hook precmd _tabby_cwd`
+    readonly zshLine = `${reportFolder('HOST')}; autoload -Uz add-zsh-hook; add-zsh-hook precmd _tabby_cwd`
     config: ConfigService
     constructor (config: ConfigService) { this.config = config }
 

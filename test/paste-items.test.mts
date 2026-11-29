@@ -26,8 +26,8 @@ async function run (tab: PluginTab, items: ClipItem[], transport: Transport = ok
     return { ok, emitted: emitted.map(b => { assert.ok(Buffer.isBuffer(b)); return b.toString() }) }
 }
 
-/** The shell in `tab` reports `folder` (prompt hook), seen by the plugin's session middleware. */
-const reportFolder = (tab: PluginTab, folder: string) => new DropNPasteMiddleware(tab).feedFromSession(Buffer.from(`\x1b]1337;CurrentDir=${folder}\x07`))
+/** The shell in `tab` reports its server and `folder` (the settings page's line), seen by the plugin's session middleware. */
+const reportFolder = (tab: PluginTab, folder: string) => new DropNPasteMiddleware(tab).feedFromSession(Buffer.from(`\x1b]1337;RemoteHost=u@myserver\x07\x1b]1337;CurrentDir=${folder}\x07`))
 
 beforeEach(() => { src = tempDir() })
 

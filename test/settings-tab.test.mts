@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { loadPlugin, type FakeConfig } from './helpers/load-plugin.mts'
 import { tempDir } from './helpers/fakes.mts'
@@ -126,11 +127,13 @@ describe('Shell setup hint', () => {
         const text = textOf(hintBlock)
         assert.match(text, /the shell on the server must report its folder/)
         assert.match(text, /The lines work inside tmux too, with no tmux setting/)
+        assert.match(text, /In tomux tabs they write nothing, and tomux gives the folder/)
         assert.match(text, /While the folder is unknown, files go to the upload folder/)
     })
 
     // The lines run for real, inside "tmux": a fake tmux answers `display` as the real one does,
-    // with the pane and window flags and the terminal tmux draws on, here the shell's fd 3.
+    // with the pane and window flags, the control-mode flag and the terminal tmux draws on, here the
+    // shell's fd 3. Each report names the server first: $USER and the machine's name.
     describe('the shell lines, run inside tmux', () => {
         const page = new Component(config)
         const fakeTmux = (answer: string) => {
@@ -160,22 +163,36 @@ describe('Shell setup hint', () => {
                 } finally { fs.closeSync(fd) }
             }
 
-            test(`${shell.name}: the pane on screen reports its folder to the terminal tmux draws on, and the exit status is kept`, { skip }, () => {
+            test(`${shell.name}: the pane on screen reports the server's name and its folder to the terminal tmux draws on, and the exit status is kept`, { skip }, () => {
                 const dir = tempDir()
-                const r = run('11/dev/fd/3', dir)
-                assert.equal(r.terminal, `\x1b]1337;CurrentDir=${dir}\x07`)
-                assert.equal(r.args, 'display -p -t %7 #{pane_active}#{window_active}#{client_tty}', 'asks about its own pane')
+                const r = run('110/dev/fd/3', dir)
+                assert.equal(r.terminal, `\x1b]1337;RemoteHost=${process.env.USER ?? ''}@${os.hostname()}\x07\x1b]1337;CurrentDir=${dir}\x07`)
+                assert.equal(r.args, 'display -p -t %7 #{pane_active}#{window_active}#{client_control_mode}#{client_tty}', 'asks about its own pane')
                 assert.equal(r.out, '3\n', 'the prompt still sees the last command\'s exit status')
                 assert.equal(r.err, '')
             })
 
             test(`${shell.name}: a pane in the background, a window in the background or a detached session reports nothing`, { skip }, () => {
-                for (const answer of ['01/dev/fd/3', '10/dev/fd/3', '00/dev/fd/3', '11', '']) {
+                for (const answer of ['010/dev/fd/3', '100/dev/fd/3', '000/dev/fd/3', '110', '']) {
                     const r = run(answer, tempDir())
                     assert.equal(r.terminal, '', JSON.stringify(answer))
                     assert.equal(r.out, '3\n')
                     assert.equal(r.err, '')
                 }
+            })
+
+            test(`${shell.name}: in tmux's control mode (tomux) nothing is written, even for the pane on screen`, { skip }, () => {
+                const r = run('111/dev/fd/3', tempDir())
+                assert.equal(r.terminal, '')
+                assert.equal(r.out, '3\n')
+                assert.equal(r.err, '')
+            })
+
+            test(`${shell.name}: a tmux too old to know the control-mode flag writes nothing`, { skip }, () => {
+                const r = run('11/dev/fd/3', tempDir())
+                assert.equal(r.terminal, '')
+                assert.equal(r.out, '3\n')
+                assert.equal(r.err, '')
             })
         }
 

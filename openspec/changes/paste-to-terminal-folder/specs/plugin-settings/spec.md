@@ -45,7 +45,7 @@ The **Dropped files go to** dropdown SHALL offer **Upload folder**, **Terminal's
 - **THEN** the dropdown still shows **Off**
 
 ### Requirement: Shell setup hint
-While either dropdown is set to **Terminal's current folder**, the page SHALL show a hint under the dropdowns explaining that the shell on the server must report its folder for this to work, with the line to add to `~/.bashrc` for bash and the line to add to `~/.zshrc` for zsh, saying that the lines work inside tmux too with no tmux setting, and that files go to the upload folder while the folder is unknown. Inside tmux, the lines SHALL report the folder only from the pane on screen (the active pane of the active window of an attached session), writing it straight to the terminal tmux draws on, so tmux keeps filtering all other output. The lines SHALL keep the exit status of the last command for the prompt, SHALL print no error in a shell with `set -u`, and reading the startup file again SHALL NOT add their hook a second time. While neither dropdown is set to **Terminal's current folder**, the hint SHALL NOT be shown.
+While either dropdown is set to **Terminal's current folder**, the page SHALL show a hint under the dropdowns explaining that the shell on the server must report its folder for this to work, with the line to add to `~/.bashrc` for bash and the line to add to `~/.zshrc` for zsh, saying that the lines work inside tmux too with no tmux setting, that in tomux tabs they write nothing and tomux gives the folder, and that files go to the upload folder while the folder is unknown. Each report from the lines SHALL name the server first (`RemoteHost=<user>@<host>`, from the shell's own hostname), then its folder. Inside tmux, the lines SHALL report the folder only from the pane on screen (the active pane of the active window of an attached session, whose terminal is not in tmux's control mode), writing it straight to the terminal tmux draws on, so tmux keeps filtering all other output. In tmux's control mode, and with a tmux too old to tell, the lines SHALL write nothing. The lines SHALL keep the exit status of the last command for the prompt, SHALL print no error in a shell with `set -u`, and reading the startup file again SHALL NOT add their hook a second time. While neither dropdown is set to **Terminal's current folder**, the hint SHALL NOT be shown.
 
 #### Scenario: Hint appears
 - **WHEN** both dropdowns show **Upload folder** and the user sets **Dropped files go to** to **Terminal's current folder**
@@ -58,6 +58,10 @@ While either dropdown is set to **Terminal's current folder**, the page SHALL sh
 #### Scenario: Line inside tmux, pane not on screen
 - **WHEN** the shell runs in a tmux pane that is not on screen (another pane or window is active, or no terminal is attached), and a prompt is drawn there
 - **THEN** nothing is reported
+
+#### Scenario: Line in a tomux tab
+- **WHEN** the line is in the shell's startup file and the shell runs in a pane of a tmux session driven by tomux (control mode), and a prompt is drawn
+- **THEN** nothing is written, and tomux keeps working
 
 #### Scenario: Hint hidden
 - **WHEN** **Pasted files go to** shows **Upload folder** and **Dropped files go to** shows **Off**

@@ -1,27 +1,40 @@
 // The terminal's current folder: the folder the shell on the server last reported in the terminal
 // output, tracked per tab, and the destination of a paste or drop that follows from it.
 //
-// Two reports are understood, each ended by BEL or by ESC \:
-//   ESC ] 1337 ; CurrentDir=<folder>        (the line Tabby's wiki adds to PS1), taken as written;
+// Three sequences are understood, each ended by BEL or by ESC \:
+//   ESC ] 1337 ; RemoteHost=<user>@<host>    names the machine of the report that follows (iTerm2's
+//                                            form; the line on the settings page sends it);
+//   ESC ] 1337 ; CurrentDir=<folder>        (also the line Tabby's wiki adds to PS1), taken as written;
 //   ESC ] 7 ; file://<hostname>/<path>      (fish, VTE setups), the folder being /<path> %-decoded.
 // DropNPasteMiddleware feeds every chunk of session output here before Tabby's own OSC processor
 // sees it (it is first on the stack) and passes the chunk on unchanged.
 //
-// Tabby's own session.getWorkingDirectory() is never used: in a local tab it falls back to the local
-// shell's folder, and it expands "~" with the local home directory. A "~" folder is kept as reported
-// and resolved by the host script against the server's $HOME.
-//
 // In a local tab a report alone does not say which machine it came from (the local shell, or the
-// remote one behind `ssh`). So each report there is tagged with the `ssh` destination running at
-// that moment (cachedSshLookup: a prompt only reaches the terminal once `ssh` has connected, and after
-// `exit` the local shell's prompt comes once `ssh` is gone), and is used only for uploads over an
-// `ssh` to that same destination. Built-in SSH tabs need no tag: their output comes from the server.
+// remote one behind `ssh`). So a report there counts only when it names a machine other than this
+// computer (RemoteHost just before CurrentDir, or the hostname in OSC 7): the local shell's own
+// reports are never used, however its prompt and `ssh`'s exit interleave. Each report kept is also
+// tagged with the `ssh` destination running at that moment (cachedSshLookup: a prompt only reaches
+// the terminal once `ssh` has connected), and is used only for uploads over an `ssh` to that same
+// destination. Built-in SSH tabs (tomux tabs too) need neither: their output comes from the server.
+//
+// Tabby's own session.getWorkingDirectory() is asked only when no report came and the upload goes
+// over the tab's own SSH connection: tomux answers it with tmux's pane folder (tomux's control mode
+// leaves no way for the line to report). It is never asked in a local tab, where Tabby answers with
+// the local shell's folder. A "~" folder is kept as reported and resolved by the host script against
+// the server's $HOME.
+import * as os from 'os'
 import { cachedSshLookup } from './localSsh'
 import { currentSettings } from './settings'
 import type { PluginTab, SshTarget, Transport } from './types'
 
 /** Longest folder accepted, in characters. */
 export const MAX_FOLDER_LENGTH = 4096
+
+/** Longest host name accepted, in characters. */
+const MAX_HOST_LENGTH = 255
+
+/** How long Tabby's own answer (tomux: a tmux query) is waited for, in milliseconds. */
+const WORKING_DIRECTORY_TIMEOUT_MS = 2000
 
 // An unfinished sequence longer than this is dropped. Room for MAX_FOLDER_LENGTH characters of
 // 4 UTF-8 bytes each, %-encoded (3 bytes per byte) in OSC 7, plus the prefix and a hostname.
@@ -33,6 +46,7 @@ const OSC_START = 0x5d // ']'
 const ST_END = 0x5c // '\'
 
 const CURRENT_DIR = Buffer.from('1337;CurrentDir=')
+const REMOTE_HOST = Buffer.from('1337;RemoteHost=')
 const OSC7 = Buffer.from('7;file://')
 
 const utf8 = new TextDecoder('utf-8', { fatal: true })
@@ -63,23 +77,53 @@ function osc7Folder (rest: Buffer): string | null {
     return decode(Uint8Array.from(bytes))
 }
 
-/** The folder an OSC payload (between `ESC ]` and its terminator) reports, or null (another OSC, or unusable). */
-export function reportedFolder (payload: Buffer): string | null {
-    if (payload.subarray(0, CURRENT_DIR.length).equals(CURRENT_DIR)) { return usableFolder(decode(payload.subarray(CURRENT_DIR.length))) }
-    if (payload.subarray(0, OSC7.length).equals(OSC7)) { return usableFolder(osc7Folder(payload.subarray(OSC7.length))) }
+/** The host when it is usable: not empty, no control character, whitespace or slash, at most MAX_HOST_LENGTH characters. */
+function usableHost (host: string | null): string | null {
+    if (!host || host.length > MAX_HOST_LENGTH || /[\u0000-\u0020\u007f-\u009f/\\]/.test(host)) { return null }
+    return host
+}
+
+/** The host of a RemoteHost payload (`<user>@<host>`, or just `<host>`): the part after the last '@'. */
+function remoteHost (rest: Buffer): string | null {
+    const text = decode(rest)
+    return text === null ? null : usableHost(text.slice(text.lastIndexOf('@') + 1))
+}
+
+/** One report: the folder, and the machine it names (null when it names none). */
+export interface FolderReport { folder: string, host: string | null }
+
+/** What one OSC payload (between `ESC ]` and its terminator) says, or null (another OSC). Unusable values are null. */
+type Said =
+    | { kind: 'current-dir', folder: string | null }
+    | { kind: 'osc7', folder: string | null, host: string | null }
+    | { kind: 'remote-host', host: string | null }
+
+function readPayload (payload: Buffer): Said | null {
+    const after = (prefix: Buffer) => payload.subarray(0, prefix.length).equals(prefix) ? payload.subarray(prefix.length) : null
+    let rest = after(CURRENT_DIR)
+    if (rest) { return { kind: 'current-dir', folder: usableFolder(decode(rest)) } }
+    rest = after(REMOTE_HOST)
+    if (rest) { return { kind: 'remote-host', host: remoteHost(rest) } }
+    rest = after(OSC7)
+    if (rest) {
+        const slash = rest.indexOf(0x2f)
+        return { kind: 'osc7', folder: usableFolder(osc7Folder(rest)), host: slash < 0 ? null : usableHost(decode(rest.subarray(0, slash))) }
+    }
     return null
 }
 
 /**
  * Finds folder reports in a byte stream fed in chunks of any size: a sequence split across chunks is
- * still recognised. Calls onFolder(folder) for each usable report, in order.
+ * still recognised. Calls onReport for each usable report, in order. A RemoteHost names the machine
+ * of the next CurrentDir only: it is forgotten once a report (usable or not) follows.
  */
 export class FolderReportParser {
     private state: 'text' | 'esc' | 'osc' | 'osc-esc' = 'text'
     private payload: number[] = []
     private overflow = false
-    private onFolder: (folder: string) => void
-    constructor (onFolder: (folder: string) => void) { this.onFolder = onFolder }
+    private host: string | null = null
+    private onReport: (report: FolderReport) => void
+    constructor (onReport: (report: FolderReport) => void) { this.onReport = onReport }
 
     feed (data: Uint8Array): void {
         let i = 0
@@ -119,8 +163,12 @@ export class FolderReportParser {
         const payload = this.overflow ? null : Buffer.from(this.payload)
         this.payload = []
         this.overflow = false
-        const folder = payload && reportedFolder(payload)
-        if (folder) { this.onFolder(folder) }
+        const said = payload && readPayload(payload)
+        if (!said) { return }
+        if (said.kind === 'remote-host') { this.host = said.host; return }
+        const host = said.kind === 'current-dir' ? this.host : said.host
+        this.host = null
+        if (said.folder) { this.onReport({ folder: said.folder, host }) }
     }
 }
 
@@ -141,6 +189,13 @@ const inUse = (): boolean => { const s = currentSettings(); return s.pasteTarget
 
 const states = new WeakMap<PluginTab, FolderState>()
 
+/** Whether `host` names this computer: its own name (with or without the domain) or localhost, in any case. */
+export function isThisComputer (host: string): boolean {
+    const first = (name: string) => name.toLowerCase().split('.')[0]
+    const h = first(host)
+    return h === 'localhost' || h === first(os.hostname())
+}
+
 /**
  * Tracks the folder reported in one session's output. A new tracker (one per session: see
  * DropNPasteMiddleware) replaces the tab's previous state, so the folder is forgotten when the
@@ -148,7 +203,7 @@ const states = new WeakMap<PluginTab, FolderState>()
  */
 export class TerminalFolderTracker {
     private state: FolderState = { folder: null, dest: null, queued: null, lookup: null, seq: 0 }
-    private parser = new FolderReportParser(folder => this.report(folder))
+    private parser = new FolderReportParser(report => this.report(report))
     private tab: PluginTab
     private lookupSsh: (tab: PluginTab) => Promise<SshTarget | null>
 
@@ -161,13 +216,14 @@ export class TerminalFolderTracker {
     /** One chunk of session output. */
     feed (data: Uint8Array): void { this.parser.feed(data) }
 
-    private report (folder: string): void {
+    private report ({ folder, host }: FolderReport): void {
         const s = this.state
         if (this.tab.sshSession) { s.folder = folder; return }
         s.seq++
-        // Local tab, feature not in use: no process lookup on every prompt. The folder becomes
-        // unknown (any earlier tag is stale now) until a prompt after the setting is turned on.
-        if (!inUse()) { s.folder = null; s.dest = null; s.queued = null; return }
+        // Local tab: a report naming no machine, or this computer, is the local shell's (or may be).
+        // Feature not in use: no process lookup on every prompt. Either way the folder becomes
+        // unknown (any earlier tag is stale now) until a prompt from the server, with it turned on.
+        if (host === null || isThisComputer(host) || !inUse()) { s.folder = null; s.dest = null; s.queued = null; return }
         // Tag the report with the running ssh. One lookup at a time; the latest report wins.
         s.queued = folder
         if (s.lookup) { return }
@@ -187,14 +243,31 @@ export class TerminalFolderTracker {
 /**
  * The terminal's current folder for an upload over `transport`, or null when unknown: no report
  * since the session started, or (local tabs) the latest report came through another `ssh`, or none.
+ * Over the tab's own SSH connection, with no report, Tabby's own answer for the tab is used (tomux).
  */
 export async function folderFor (tab: PluginTab, transport: Transport): Promise<string | null> {
     const s = states.get(tab)
-    if (!s) { return null }
-    while (s.lookup) { await s.lookup } // the latest report's tag
-    if (s.folder === null) { return null }
-    if (transport.kind === 'tabby-ssh') { return s.folder }
+    if (s) { while (s.lookup) { await s.lookup } } // the latest report's tag
+    if (transport.kind === 'tabby-ssh') { return s?.folder ?? tabWorkingDirectory(tab) }
+    if (!s || s.folder === null) { return null }
     return s.dest !== null && s.dest === transport.target?.dest ? s.folder : null
+}
+
+/**
+ * Tabby's own answer for the tab's folder, when its session gives one within the timeout and it is
+ * usable. Only for tabs with their own SSH connection: a local tab would answer with a local folder.
+ */
+async function tabWorkingDirectory (tab: PluginTab): Promise<string | null> {
+    const session = tab.session
+    if (!tab.sshSession || !session?.getWorkingDirectory || !session.supportsWorkingDirectory?.()) { return null }
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), WORKING_DIRECTORY_TIMEOUT_MS) })
+    try {
+        const folder = await Promise.race([session.getWorkingDirectory().catch(() => null), timeout])
+        return usableFolder(typeof folder === 'string' ? folder : null)
+    } finally {
+        clearTimeout(timer)
+    }
 }
 
 /** Why files went to the upload folder although the terminal's current folder was chosen. */

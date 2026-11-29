@@ -1,7 +1,9 @@
 // The terminal's current folder: what the shell on the server reports in the terminal output
-// (OSC 1337 CurrentDir, OSC 7), tracked per tab by the plugin's session middleware.
+// (OSC 1337 RemoteHost and CurrentDir, OSC 7), tracked per tab by the plugin's session middleware,
+// or (tomux tabs) what the tab's own session answers.
 import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
+import os from 'node:os'
 import { loadPlugin, type RecordingSubject } from './helpers/load-plugin.mts'
 import { FakeSshConnection, FakeTab } from './helpers/fakes.mts'
 import type { ChildProcessInfo, Transport } from '../src/types.ts'
@@ -13,6 +15,11 @@ const BUILTIN: Transport = { kind: 'tabby-ssh', upload: async () => { throw new 
 const overSsh = (dest: string): Transport => ({ kind: 'system-ssh', target: { prefix: [], dest }, upload: async () => { throw new Error('unused') } })
 
 const currentDir = (folder: string, end = '\x07') => `\x1b]1337;CurrentDir=${folder}${end}`
+const remoteHost = (host: string, end = '\x07') => `\x1b]1337;RemoteHost=${host}${end}`
+/** What the settings page's line prints on a server: its name, then the folder. */
+const fromServer = (folder: string, host = 'u@myserver') => remoteHost(host) + currentDir(folder)
+/** The same line run by the local shell, on this computer. */
+const fromHere = (folder: string) => remoteHost(`me@${os.hostname()}`) + currentDir(folder)
 const sshProcess = (dest: string): ChildProcessInfo => ({ command: '/usr/bin/ssh', pid: 4242, arguments: [dest] })
 
 /** A session middleware for `tab` (a built-in SSH tab by default), as Tabby would put on a new session. */
@@ -171,8 +178,8 @@ describe('The folder is unknown until the server reports it', () => {
     test('local tab: a report from the local shell, then ssh to a host that does not report: unknown for that host', async () => {
         const { tab, procs } = localTab([])
         const { feed } = session(tab)
-        feed(currentDir('/home/me/work')) // the local shell, before ssh
-        await folderFor(tab, overSsh('myhost')) // let its lookup finish while no ssh runs
+        feed(fromHere('/home/me/work')) // the local shell, before ssh
+        await folderFor(tab, overSsh('myhost'))
         procs.now = [sshProcess('myhost')]
         assert.equal(await folderFor(tab, overSsh('myhost')), null)
     })
@@ -180,7 +187,7 @@ describe('The folder is unknown until the server reports it', () => {
     test('local tab running ssh to a host that reports: known for uploads to that host', async () => {
         const { tab } = localTab([sshProcess('myhost')])
         const { feed } = session(tab)
-        feed(currentDir('/srv/app'))
+        feed(fromServer('/srv/app'))
         assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
         assert.equal(await folderFor(tab, overSsh('otherhost')), null)
     })
@@ -188,13 +195,66 @@ describe('The folder is unknown until the server reports it', () => {
     test('local tab: after leaving ssh, the local shell\'s report is not used for a new ssh', async () => {
         const { tab, procs } = localTab([sshProcess('myhost')])
         const { feed } = session(tab)
-        feed(currentDir('/srv/app'))
+        feed(fromServer('/srv/app'))
         assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
         procs.now = []
-        feed(currentDir('/home/me/work')) // the local prompt after exit
-        await folderFor(tab, overSsh('myhost')) // its lookup finishes while no ssh runs
+        feed(fromHere('/home/me/work')) // the local prompt after exit
+        await folderFor(tab, overSsh('myhost'))
         procs.now = [sshProcess('myhost')]
         assert.equal(await folderFor(tab, overSsh('myhost')), null)
+    })
+
+    test('local tab: the local prompt after exit is not used even while the exiting ssh still shows', async () => {
+        const { tab } = localTab([sshProcess('myhost')]) // the process lookup sees ssh throughout
+        const { feed } = session(tab)
+        feed(fromServer('/srv/app'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+        feed(fromHere('/Users/me/work'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
+    })
+
+    test('local tab: a report naming this computer in another case, or with its domain, is the local shell\'s', async () => {
+        const short = os.hostname().split('.')[0]
+        for (const host of [os.hostname().toUpperCase(), `${short}.example.lan`, 'localhost', 'me@localhost.localdomain']) {
+            const { tab } = localTab([sshProcess('myhost')])
+            const { feed } = session(tab)
+            feed(remoteHost(host), currentDir('/home/me'))
+            assert.equal(await folderFor(tab, overSsh('myhost')), null, host)
+        }
+    })
+
+    test('local tab: a report naming no machine (Tabby\'s wiki line) is not used', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        const { feed } = session(tab)
+        feed(fromServer('/srv/app'), currentDir('/srv/other'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), null, 'the RemoteHost before the first report does not carry over')
+    })
+
+    test('local tab: OSC 7 names its machine in the URL', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        const { feed } = session(tab)
+        feed('\x1b]7;file://myserver/srv/app\x07')
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+        feed(`\x1b]7;file://${os.hostname()}/Users/me\x07`)
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
+        feed('\x1b]7;file://myserver/srv/app\x07', '\x1b]7;file:///srv/x\x07')
+        assert.equal(await folderFor(tab, overSsh('myhost')), null, 'an empty host names no machine')
+    })
+
+    test('local tab: the server\'s name split across chunks, or followed by another OSC, still counts', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        const { feed } = session(tab)
+        feed('\x1b]1337;Remote', 'Host=u@my', 'server\x07\x1b]0;title\x07', currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
+    })
+
+    test('local tab: an unusable server name names no machine', async () => {
+        for (const host of ['', 'u@', 'my host', 'a/b', 'x'.repeat(256), 'my\x01host']) {
+            const { tab } = localTab([sshProcess('myhost')])
+            const { feed } = session(tab)
+            feed(remoteHost(host), currentDir('/srv/app'))
+            assert.equal(await folderFor(tab, overSsh('myhost')), null, JSON.stringify(host))
+        }
     })
 
     test('local tab: the latest report wins, one ssh lookup at a time', async () => {
@@ -210,7 +270,7 @@ describe('The folder is unknown until the server reports it', () => {
             return [sshProcess('myhost')]
         }
         const { feed } = session(tab)
-        feed(currentDir('/a'), currentDir('/b'), currentDir('/c'))
+        feed(fromServer('/a'), fromServer('/b'), fromServer('/c'))
         assert.equal(await folderFor(tab, overSsh('myhost')), '/c')
         assert.equal(most, 1)
         assert.ok(calls <= 2, `${calls} lookups`)
@@ -240,12 +300,12 @@ describe('local tabs while the terminal\'s current folder is not used', () => {
         const original = tab.session!.getChildProcesses!
         tab.session!.getChildProcesses = async () => { lookups++; return original() }
         const { feed } = session(tab)
-        feed(currentDir('/srv/app'), currentDir('/srv/app/src'))
+        feed(fromServer('/srv/app'), fromServer('/srv/app/src'))
         assert.equal(await folderFor(tab, overSsh('myhost')), null)
         assert.equal(lookups, 0)
         useTerminalFolder()
         assert.equal(await folderFor(tab, overSsh('myhost')), null, 'the earlier reports were never tagged')
-        feed(currentDir('/srv/app/src'))
+        feed(fromServer('/srv/app/src'))
         assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app/src')
         assert.equal(lookups, 1)
     })
@@ -254,10 +314,10 @@ describe('local tabs while the terminal\'s current folder is not used', () => {
         useTerminalFolder()
         const { tab } = localTab([sshProcess('myhost')])
         const { feed } = session(tab)
-        feed(currentDir('/srv/app'))
+        feed(fromServer('/srv/app'))
         assert.equal(await folderFor(tab, overSsh('myhost')), '/srv/app')
         useConfig(null)
-        feed(currentDir('/srv/other'))
+        feed(fromServer('/srv/other'))
         useTerminalFolder()
         assert.equal(await folderFor(tab, overSsh('myhost')), null)
     })
@@ -268,9 +328,9 @@ describe('local tabs while the terminal\'s current folder is not used', () => {
         let release!: () => void
         tab.session!.getChildProcesses = () => new Promise(resolve => { release = () => resolve([sshProcess('myhost')]) })
         const { feed } = session(tab)
-        feed(currentDir('/srv/app'))
+        feed(fromServer('/srv/app'))
         useConfig(null)
-        feed(currentDir('/srv/other'))
+        feed(fromServer('/srv/other'))
         useTerminalFolder()
         const pending = folderFor(tab, overSsh('myhost'))
         release()
@@ -283,6 +343,59 @@ describe('local tabs while the terminal\'s current folder is not used', () => {
         feed(currentDir('/srv/app'))
         useTerminalFolder()
         assert.equal(await folderFor(tab, BUILTIN), '/srv/app')
+    })
+})
+
+describe('With no report, a tab with its own SSH connection asks its session (tomux)', () => {
+    /** A tomux-like tab: its own SSH connection, and a session that answers with the pane's folder. */
+    function tomuxTab (answer: () => Promise<string | null>, live = true) {
+        const tab = new FakeTab({ ssh: new FakeSshConnection() })
+        let asked = 0
+        tab.session!.supportsWorkingDirectory = () => live
+        tab.session!.getWorkingDirectory = () => { asked++; return answer() }
+        return { tab, asked: () => asked }
+    }
+
+    test('the session\'s answer is used', async () => {
+        const { tab } = tomuxTab(async () => '/home/u/pane')
+        session(tab)
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/pane')
+    })
+
+    test('it is asked even before any session middleware', async () => {
+        const { tab } = tomuxTab(async () => '/home/u/pane')
+        assert.equal(await folderFor(tab, BUILTIN), '/home/u/pane')
+    })
+
+    test('a report from the shell wins, and the session is not asked', async () => {
+        const { tab, asked } = tomuxTab(async () => '/home/u/pane')
+        const { feed } = session(tab)
+        feed(currentDir('/srv/app'))
+        assert.equal(await folderFor(tab, BUILTIN), '/srv/app')
+        assert.equal(asked(), 0)
+    })
+
+    test('a session that cannot answer now (tomux disconnected) is not asked', async () => {
+        const { tab, asked } = tomuxTab(async () => '/home/u/pane', false)
+        assert.equal(await folderFor(tab, BUILTIN), null)
+        assert.equal(asked(), 0)
+    })
+
+    test('an unusable answer, a failure or no answer within 2 seconds: unknown', async () => {
+        for (const answer of [async () => 'relative', async () => null, async () => { throw new Error('tmux gone') }, () => new Promise<string>(() => {})]) {
+            const { tab } = tomuxTab(answer)
+            assert.equal(await folderFor(tab, BUILTIN), null)
+        }
+    })
+
+    test('never asked for an upload over the user\'s ssh in a local tab', async () => {
+        const { tab } = localTab([sshProcess('myhost')])
+        let asked = 0
+        tab.session!.supportsWorkingDirectory = () => true
+        tab.session!.getWorkingDirectory = async () => { asked++; return '/Users/me' }
+        session(tab)
+        assert.equal(await folderFor(tab, overSsh('myhost')), null)
+        assert.equal(asked, 0)
     })
 })
 
