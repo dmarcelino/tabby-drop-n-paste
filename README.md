@@ -46,6 +46,8 @@ Tabby → Settings → Plugins → search `drop-n-paste` → Install → restart
 
 ## Local tabs running `ssh`
 
+Built-in SSH tabs (and tomux tabs) are the main case: the plugin uses the tab's own connection and knows which server it talks to. Local tabs running `ssh` are supported on a best-effort basis: the plugin has to find the `ssh` process and start a second one, and some setups (a local tmux, password-only hosts, wrappers around `ssh`) don't work.
+
 If you connect with the system `ssh` from a Tabby local shell (`ssh myhost`, aliases from `~/.ssh/config`, jump hosts, keys in `ssh-agent`), the plugin finds the `ssh` process that the tab's shell is running, reuses its options and starts a **second, non-interactive** `ssh` (`-T -o BatchMode=yes`) to upload the paste. Therefore:
 
 - the host must be reachable without a prompt: key/agent auth, or `ControlMaster`/`ControlPersist` in `~/.ssh/config` (password-only hosts fail with an error toast);
@@ -131,11 +133,6 @@ require('electron').clipboard && require(require('path').join(require('os').home
 ```
 
 (on Windows use `%APPDATA%\\tabby\\plugins\\node_modules\\tabby-drop-n-paste`, on macOS `~/Library/Application Support/tabby/plugins/node_modules/tabby-drop-n-paste`), and open an issue with the output and your OS. Expected: `text/uri-list` (Linux), `NSFilenamesPboardType`/`public.file-url` (macOS), `FileNameW` (Windows).
-
-## Verification status
-
-- Covered by automated tests (`npm test`): simulated clipboards for Linux, macOS and Windows, Tabby stubbed, and the host-side script run for real with the local `sh` and `tar` (the current script on Linux with dash, bash and GNU tar; earlier versions also on macOS with bsdtar).
-- Not yet verified in a real Tabby install.
 
 ## License
 
