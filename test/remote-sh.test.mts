@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import { create } from 'tar'
 import { loadPlugin } from './helpers/load-plugin.mts'
-import { tempDir, waitFor } from './helpers/fakes.mts'
+import { addNoOpSleep, skipHostSleep, tempDir, waitFor } from './helpers/fakes.mts'
 
 const { plugin, home } = loadPlugin()
 const { REMOTE_SH, remoteCommand } = plugin
@@ -14,6 +14,11 @@ const skip = process.platform === 'win32' && 'needs a POSIX sh'
 const DAY = 24 * 60 * 60
 const PASTE_FOLDER = /^\d{8}-\d{6}-\d+$/
 const MARKER = '.tabby-drop-n-paste' // the empty file every paste folder gets; cleanup only removes marked folders
+/** The upload's token, passed as $1 the way the plugin does (`sh -c '<REMOTE_SH>' sh <token> [<upload dir>]`). */
+const TOKEN = '0123456789abcdef0123456789abcdef'
+const folderOf = (stdout: string) => new RegExp(`^ok ${TOKEN} (.+)$`, 'm').exec(stdout)?.[1]
+// The real sleep only where the 1 s wait after the reply is under test.
+const REAL_PATH = skip ? process.env.PATH : skipHostSleep()
 
 /** Builds a tar archive of `names` (relative to `cwd`) the way the plugin does: portable, no owners. */
 function archiveOf (cwd: string, names: string[]): Buffer {
@@ -32,24 +37,24 @@ function source (spec: Record<string, string | Buffer | null>): string {
     return dir
 }
 
-/** `sh -c REMOTE_SH`, with the upload directory as $1 when given (as remoteCommand() runs it). */
-const argsFor = (dir?: string): string[] => dir === undefined ? ['-c', REMOTE_SH] : ['-c', REMOTE_SH, 'sh', dir]
+/** `sh -c REMOTE_SH sh <token>`, with the upload directory as $2 when given (as remoteCommand() runs it). */
+const argsFor = (dir?: string): string[] => dir === undefined ? ['-c', REMOTE_SH, 'sh', TOKEN] : ['-c', REMOTE_SH, 'sh', TOKEN, dir]
 
 function runRemote (input: Buffer, dir?: string, { cwd, env = {} }: { cwd?: string, env?: NodeJS.ProcessEnv } = {}) {
     const r = spawnSync('sh', argsFor(dir), { input, cwd, env: { ...process.env, ...env } })
     const stdout = r.stdout.toString()
-    const folder = /^ok (.+)$/m.exec(stdout)?.[1]
+    const folder = folderOf(stdout)
     return { status: r.status, stdout, stderr: r.stderr.toString(), folder }
 }
 
 const uploadDir = () => path.join(tempDir(), 'nested', 'uploads')
 
 describe('unpacking', { skip }, () => {
-    test('unpacks into a new paste folder under the upload directory $1 (created if missing) and prints "ok <folder>"', () => {
+    test('unpacks into a new paste folder under the upload directory $2 (created if missing) and prints "start <token>" then "ok <token> <folder>"', () => {
         const dir = uploadDir()
         const r = runRemote(archiveOf(source({ 'a.txt': 'hello' }), ['a.txt']), dir)
         assert.equal(r.status, 0, r.stderr)
-        assert.equal(r.stdout, `ok ${r.folder}\n`)
+        assert.equal(r.stdout, `start ${TOKEN}\nok ${TOKEN} ${r.folder}\n`)
         assert.equal(path.dirname(r.folder!), dir)
         assert.match(path.basename(r.folder!), PASTE_FOLDER)
         assert.equal(fs.readFileSync(path.join(r.folder!, 'a.txt'), 'utf8'), 'hello')
@@ -62,7 +67,7 @@ describe('unpacking', { skip }, () => {
         const cwd = tempDir()
         const r = spawnSync('sh', argsFor(dir), { input: archiveOf(src, names), cwd })
         assert.equal(r.status, 0, r.stderr.toString())
-        const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
+        const folder = folderOf(r.stdout.toString())!
         // NFC: bsdtar on a macOS host stores the decomposed form of ü; Linux hosts keep the bytes as sent.
         assert.deepEqual(fs.readdirSync(folder).map(n => n.normalize('NFC')).sort(), [...names, MARKER].sort())
         for (const n of names) { assert.equal(fs.readFileSync(path.join(folder, n), 'utf8'), `content of ${n}`) }
@@ -106,10 +111,46 @@ describe('unpacking', { skip }, () => {
         const cwd = tempDir()
         const r = spawnSync('sh', argsFor('rel/uploads'), { input: archiveOf(source({ 'r.txt': 'r' }), ['r.txt']), cwd })
         assert.equal(r.status, 0, r.stderr.toString())
-        const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
+        const folder = folderOf(r.stdout.toString())!
         assert.ok(path.isAbsolute(folder), folder)
         assert.equal(fs.realpathSync(path.dirname(folder)), fs.realpathSync(path.join(cwd, 'rel', 'uploads')))
         assert.equal(fs.readFileSync(path.join(folder, 'r.txt'), 'utf8'), 'r')
+    })
+
+    test('waits at least 1 second after printing its reply before exiting', async () => {
+        const child = spawn('sh', argsFor(uploadDir()), { env: { ...process.env, PATH: REAL_PATH }, stdio: ['pipe', 'pipe', 'pipe'] })
+        let stdout = ''
+        let repliedAt = 0
+        child.stdout.on('data', d => { stdout += d; if (!repliedAt && folderOf(stdout)) { repliedAt = Date.now() } })
+        let exitedAt = 0
+        const exited = new Promise<number | null>(resolve => child.on('exit', c => { exitedAt = Date.now(); resolve(c) }))
+        child.stdin.end(archiveOf(source({ 'w.txt': 'w' }), ['w.txt']))
+        assert.equal(await exited, 0)
+        assert.ok(repliedAt, 'the script replied')
+        // 100 ms of slack: the reply is timed when this process handles it, which can be a little late.
+        assert.ok(exitedAt - repliedAt >= 900, `exited ${exitedAt - repliedAt} ms after the reply`)
+    })
+
+    test('waits at least 1 second after an error before exiting', async () => {
+        const child = spawn('sh', argsFor(uploadDir()), { env: { ...process.env, PATH: REAL_PATH }, stdio: ['pipe', 'pipe', 'pipe'] })
+        let erroredAt = 0
+        child.stderr.on('data', () => { if (!erroredAt) { erroredAt = Date.now() } })
+        let exitedAt = 0
+        const exited = new Promise<number | null>(resolve => child.on('exit', c => { exitedAt = Date.now(); resolve(c) }))
+        child.stdin.end(Buffer.from('this is not a tar archive at all '.repeat(40)))
+        assert.notEqual(await exited, 0)
+        assert.ok(erroredAt, 'the script reported an error')
+        // 100 ms of slack, as above.
+        assert.ok(exitedAt - erroredAt >= 900, `exited ${exitedAt - erroredAt} ms after the error`)
+    })
+
+    test('prints its start line only once the paste folder exists', () => {
+        const file = path.join(tempDir(), 'not-a-folder')
+        fs.writeFileSync(file, '')
+        const r = runRemote(archiveOf(source({ 's.txt': 's' }), ['s.txt']), path.join(file, 'uploads'))
+        assert.notEqual(r.status, 0)
+        assert.ok(r.stderr.trim(), 'mkdir explains the failure')
+        assert.equal(r.stdout, '', 'no start line: nothing was going to be unpacked')
     })
 
     test('fails without "ok" when the archive is not a tar stream', () => {
@@ -122,7 +163,7 @@ describe('unpacking', { skip }, () => {
     test('defaults to ~/.cache/tabby-drop-n-paste with no upload directory', () => {
         const r = spawnSync('sh', argsFor(), { input: archiveOf(source({ 'd.txt': 'x' }), ['d.txt']), env: { ...process.env, HOME: home } })
         assert.equal(r.status, 0, r.stderr.toString())
-        const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
+        const folder = folderOf(r.stdout.toString())!
         assert.equal(path.dirname(folder), path.join(home, '.cache', 'tabby-drop-n-paste'))
     })
 })
@@ -131,7 +172,7 @@ describe('upload directory', { skip }, () => {
     const parentOf = (r: { folder?: string }) => fs.realpathSync(path.dirname(r.folder!))
     const payload = () => archiveOf(source({ 'u.txt': 'u' }), ['u.txt'])
 
-    test('an empty $1 means ~/.cache/tabby-drop-n-paste', () => {
+    test('an empty upload path ($2) means ~/.cache/tabby-drop-n-paste', () => {
         const r = runRemote(payload(), '', { env: { HOME: home } })
         assert.equal(r.status, 0, r.stderr)
         assert.equal(path.dirname(r.folder!), path.join(home, '.cache', 'tabby-drop-n-paste'))
@@ -179,7 +220,7 @@ describe('upload directory', { skip }, () => {
         fs.mkdirSync(path.join(elsewhere, 'uploads'))
         const r = runRemote(payload(), 'uploads', { cwd, env: { CDPATH: `${elsewhere}:.` } })
         assert.equal(r.status, 0, r.stderr)
-        assert.equal(r.stdout, `ok ${r.folder}\n`, 'one line: cd printed nothing')
+        assert.equal(r.stdout, `start ${TOKEN}\nok ${TOKEN} ${r.folder}\n`, 'only the script\'s own lines: cd printed nothing')
         assert.equal(parentOf(r), fs.realpathSync(path.join(cwd, 'uploads')))
         assert.deepEqual(fs.readdirSync(path.join(elsewhere, 'uploads')), [])
     })
@@ -194,9 +235,9 @@ describe('upload directory', { skip }, () => {
     test('remoteCommand() through a login shell: the path arrives exactly and runs nothing', () => {
         const cwd = tempDir()
         const dir = path.join(tempDir(), "a b;$(touch pwned) `touch pwned2` it's")
-        const r = spawnSync('sh', ['-c', remoteCommand(dir)], { input: payload(), cwd })
+        const r = spawnSync('sh', ['-c', remoteCommand(TOKEN, dir)], { input: payload(), cwd })
         assert.equal(r.status, 0, r.stderr.toString())
-        const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
+        const folder = folderOf(r.stdout.toString())!
         assert.equal(path.dirname(folder), dir)
         assert.equal(fs.readFileSync(path.join(folder, 'u.txt'), 'utf8'), 'u')
         assert.deepEqual(fs.readdirSync(cwd), [], 'something ran a command from the upload path')
@@ -204,17 +245,17 @@ describe('upload directory', { skip }, () => {
 
     test('remoteCommand() through a login shell: "~/…" is expanded on the host, not by the login shell', () => {
         const h = tempDir()
-        const r = spawnSync('sh', ['-c', remoteCommand('~/my uploads')], { input: payload(), env: { ...process.env, HOME: h } })
+        const r = spawnSync('sh', ['-c', remoteCommand(TOKEN, '~/my uploads')], { input: payload(), env: { ...process.env, HOME: h } })
         assert.equal(r.status, 0, r.stderr.toString())
-        const folder = /^ok (.+)$/m.exec(r.stdout.toString())![1]
+        const folder = folderOf(r.stdout.toString())!
         assert.equal(fs.realpathSync(path.dirname(folder)), fs.realpathSync(path.join(h, 'my uploads')))
     })
 
-    test('remoteCommand() with no upload path is the script alone', () => {
-        assert.equal(remoteCommand(''), `sh -c '${REMOTE_SH}'`)
-        assert.equal(remoteCommand(), `sh -c '${REMOTE_SH}'`)
-        assert.equal(remoteCommand('/data/uploads'), `sh -c '${REMOTE_SH}' sh /data/uploads`)
-        assert.equal(remoteCommand('~/x'), `sh -c '${REMOTE_SH}' sh '~/x'`)
+    test('remoteCommand() with no upload path is the script with the token alone; a path follows the token, quoted when needed', () => {
+        assert.equal(remoteCommand(TOKEN, ''), `sh -c '${REMOTE_SH}' sh ${TOKEN}`)
+        assert.equal(remoteCommand(TOKEN), `sh -c '${REMOTE_SH}' sh ${TOKEN}`)
+        assert.equal(remoteCommand(TOKEN, '/data/uploads'), `sh -c '${REMOTE_SH}' sh ${TOKEN} /data/uploads`)
+        assert.equal(remoteCommand(TOKEN, '~/x'), `sh -c '${REMOTE_SH}' sh ${TOKEN} '~/x'`)
     })
 })
 
@@ -344,7 +385,7 @@ describe('cleanup', { skip }, () => {
 
 describe('missing tar', { skip }, () => {
     test('exits with "tar not found on host" before reading stdin, and creates nothing', async () => {
-        const bin = tempDir() // a PATH with no tar (sh is started by absolute path)
+        const bin = addNoOpSleep(tempDir()) // a PATH with sleep but no tar (sh is started by absolute path)
         const dir = uploadDir()
         const child = spawn('/bin/sh', argsFor(dir), { env: { PATH: bin, HOME: home }, stdio: ['pipe', 'pipe', 'pipe'] })
         let stdout = ''
