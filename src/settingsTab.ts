@@ -1,11 +1,11 @@
 // The plugin's page in Tabby's Settings, top to bottom: where pasted files go, where dropped files go
 // (or Off), a hint on the shell setup the terminal's current folder needs (shown only while either
-// dropdown is set to it), the upload folder on the server, and after how many days old uploads are
-// deleted. Every field is bound to config.store.dropNPaste and saved on every change (the upload
+// dropdown is set to it, with a link to the setup guide in docs/), the upload folder on the server,
+// and after how many days old uploads are deleted. Every field is bound to config.store.dropNPaste and saved on every change (the upload
 // path through setUploadPath); the rest of the plugin reads them through currentSettings()
 // (settings.ts) at the moment they are needed. The page says "server", never "host".
 import { Component, Injectable } from '@angular/core'
-import { ConfigService } from 'tabby-core'
+import { ConfigService, PlatformService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { DEFAULT_CLEANUP_DAYS, DEFAULT_UPLOAD_DIR } from './settings'
 
@@ -24,6 +24,9 @@ import { DEFAULT_CLEANUP_DAYS, DEFAULT_UPLOAD_DIR } from './settings'
 const reportFolder = (hostVar: string): string => '_tabby_cwd() { local s=$? t=/dev/tty; if [ -n "${TMUX-}" ]; then '
     + 't=$(tmux display -p -t "${TMUX_PANE-}" \'#{pane_active}#{window_active}#{client_control_mode}#{client_tty}\' 2>/dev/null); t=${t#110}; fi; '
     + `case $t in /dev/*) { printf '\\e]1337;RemoteHost=%s@%s\\a\\e]1337;CurrentDir=%s\\a' "\${USER-}" "$${hostVar}" "$PWD" > "$t"; } 2>/dev/null;; esac; return $s; }`
+
+/** The full shell setup (fish, checking it works, tmux, troubleshooting), opened from the hint. */
+export const SETUP_GUIDE_URL = 'https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/docs/terminal-folder-setup.md'
 
 // Tabby's own settings markup (an <h3>, then .form-line rows with a .title and a .description).
 // The text and number fields stay empty until the user types: the default shows as the input's
@@ -74,6 +77,7 @@ export const SETTINGS_TEMPLATE = `
         folder. In tomux tabs they write nothing, and tomux gives the folder. While the folder is
         unknown, files go to the upload folder instead, and the notification says so.
     </p>
+    <a href="#" (click)="openSetupGuide(); $event.preventDefault()">Setup guide: other shells, tmux and troubleshooting</a>
 </div>
 
 <div class="form-line">
@@ -137,14 +141,19 @@ export class DropNPasteSettingsComponent {
     readonly bashLine = `${reportFolder('HOSTNAME')}; [[ ";\${PROMPT_COMMAND-};" == *";_tabby_cwd;"* ]] || PROMPT_COMMAND="_tabby_cwd\${PROMPT_COMMAND:+; $PROMPT_COMMAND}"`
     /** Makes zsh report its folder before every prompt. */
     readonly zshLine = `${reportFolder('HOST')}; autoload -Uz add-zsh-hook; add-zsh-hook precmd _tabby_cwd`
+    readonly setupGuideUrl = SETUP_GUIDE_URL
     config: ConfigService
-    constructor (config: ConfigService) { this.config = config }
+    private platform: PlatformService
+    constructor (config: ConfigService, platform: PlatformService) { this.config = config; this.platform = platform }
 
     /** Whether either dropdown is set to the terminal's current folder. */
     get showShellHint (): boolean {
         const s = this.config.store.dropNPaste
         return s.pasteTarget === 'terminal-folder' || s.dropTarget === 'terminal-folder'
     }
+
+    /** Opens the setup guide in the system browser, not in a Tabby window. */
+    openSetupGuide (): void { this.platform.openExternal(this.setupGuideUrl) }
 
     /**
      * Saves the upload path as typed, or '' when it is blank. A blank value also empties the field

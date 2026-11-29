@@ -3,17 +3,18 @@ import { test, describe, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { spawnSync } from 'node:child_process'
-import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { loadPlugin, type FakeConfig } from './helpers/load-plugin.mts'
-import { tempDir } from './helpers/fakes.mts'
+import { fakeTmux, runInFakeTmux, tempDir } from './helpers/fakes.mts'
 
 const { ngConfig, config } = loadPlugin()
 const angular = createRequire(import.meta.url)('./helpers/stubs/angular-core.cts') as { components: { cls: unknown, config: { template: string, styles?: string[] } }[] }
 
-type SettingsComponent = new (config: FakeConfig) => {
+type SettingsComponent = new (config: FakeConfig, platform?: { openExternal: (url: string) => void }) => {
     config: FakeConfig
+    setupGuideUrl: string
+    openSetupGuide: () => void
     defaultUploadDir: string
     defaultCleanupDays: string
     bashLine: string
@@ -136,11 +137,6 @@ describe('Shell setup hint', () => {
     // shell's fd 3. Each report names the server first: $USER and the machine's name.
     describe('the shell lines, run inside tmux', () => {
         const page = new Component(config)
-        const fakeTmux = (answer: string) => {
-            const bin = tempDir()
-            fs.writeFileSync(path.join(bin, 'tmux'), `#!/bin/sh\necho "$@" > "${bin}/args"\nprintf '%s\\n' '${answer}'\n`, { mode: 0o755 })
-            return bin
-        }
         const shells = [
             { name: 'bash', line: () => page.bashLine, argv: ['bash', '--norc', '--noprofile', '-c'] },
             { name: 'zsh', line: () => page.zshLine, argv: ['zsh', '-f', '-c'] },
@@ -149,18 +145,8 @@ describe('Shell setup hint', () => {
             const skip = spawnSync(shell.argv[0], ['-c', 'true']).status !== 0 && `${shell.name} is not installed`
             /** Runs the line, then `cd <dir>; (exit 3); <hook>; echo $?` in a pane whose `tmux display` prints `answer`. */
             const run = (answer: string, dir: string) => {
-                const bin = fakeTmux(answer)
                 const hook = shell.name === 'bash' ? 'eval "$PROMPT_COMMAND"' : 'for f in $precmd_functions; do $f; done'
-                // A file, not a pipe: Linux cannot open a socket through /dev/fd/3.
-                const terminal = path.join(bin, 'terminal')
-                const fd = fs.openSync(terminal, 'w')
-                try {
-                    const r = spawnSync(shell.argv[0], [...shell.argv.slice(1), `eval "$LINE"\ncd "$DIR"; (exit 3); ${hook}; echo $?`], {
-                        env: { ...process.env, LINE: shell.line(), DIR: dir, PATH: bin + path.delimiter + process.env.PATH, TMUX: '/tmp/tmux-1000/default,1,0', TMUX_PANE: '%7' },
-                        stdio: ['ignore', 'pipe', 'pipe', fd],
-                    })
-                    return { out: r.stdout.toString(), err: r.stderr.toString(), terminal: fs.readFileSync(terminal, 'utf8'), args: fs.readFileSync(path.join(bin, 'args'), 'utf8').trim() }
-                } finally { fs.closeSync(fd) }
+                return runInFakeTmux(shell.argv, `eval "$LINE"\ncd "$DIR"; (exit 3); ${hook}; echo $?`, answer, { LINE: shell.line(), DIR: dir })
             }
 
             test(`${shell.name}: the pane on screen reports the server's name and its folder to the terminal tmux draws on, and the exit status is kept`, { skip }, () => {
@@ -218,6 +204,23 @@ describe('Shell setup hint', () => {
                 assert.equal(inside.stderr.toString(), '', 'TMUX set, TMUX_PANE not')
             })
         }
+    })
+})
+
+describe('Shell setup hint links to the setup guide', () => {
+    test('the hint keeps its bash and zsh lines and links to the guide, which opens in the system browser', () => {
+        const link = /<a\b[^>]*>([^<]*)<\/a>/.exec(hintBlock)
+        assert.ok(link, 'the hint has a link')
+        assert.equal(link[1].trim(), 'Setup guide: other shells, tmux and troubleshooting')
+        assert.match(link[0], /\(click\)="openSetupGuide\(\); \$event\.preventDefault\(\)"/)
+        assert.doesNotMatch(link[0], /target=/, 'never opened inside Tabby')
+        assert.match(hintBlock, /\{\{ bashLine \}\}/)
+        assert.match(hintBlock, /\{\{ zshLine \}\}/)
+        const opened: string[] = []
+        const page = new Component(config, { openExternal: url => { opened.push(url) } })
+        page.openSetupGuide()
+        assert.deepEqual(opened, ['https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/docs/terminal-folder-setup.md'])
+        assert.equal(page.setupGuideUrl, opened[0])
     })
 })
 
