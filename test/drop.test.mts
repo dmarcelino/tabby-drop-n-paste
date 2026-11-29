@@ -45,7 +45,8 @@ before(() => {
     // Local tabs running `ssh` upload through a second `ssh`: here the fake one, first on PATH.
     uploads = tempDir()
     sshLog = path.join(tempDir(), 'fake-ssh.json')
-    config.store.dropNPaste.uploadPath = uploads
+    // A path on the server, which the plugin refuses with backslashes: on Windows, the same folder with /.
+    config.store.dropNPaste.uploadPath = uploads.split(path.sep).join('/')
     process.env.FAKE_SSH_LOG = sshLog
     if (process.platform !== 'win32') {
         const bin = tempDir()

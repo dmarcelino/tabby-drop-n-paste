@@ -144,7 +144,7 @@ describe('Shell setup hint', () => {
         assert.doesNotMatch(hintBlock, /tmux|tomux/i)
     })
 
-    test('the lines report the folder before each prompt', () => {
+    test('the lines report the folder before each prompt', { skip: process.platform === 'win32' && 'the lines run on the server; Git Bash rewrites Windows paths' }, () => {
         const dir = tempDir()
         const bash = spawnSync('bash', ['--norc', '--noprofile', '-c', 'PS1="$ "; eval "$LINE"; cd "$DIR"; printf %s "${PS1@P}"'], { env: { ...process.env, LINE: WIKI_BASH, DIR: dir } })
         if (bash.status === 0) {

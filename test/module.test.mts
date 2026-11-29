@@ -119,6 +119,6 @@ test('ships the licence texts of the bundled third-party packages', () => {
     for (const name of ['minipass', 'minizlib', 'chownr', 'yallist', '@isaacs/fs-minipass']) {
         assert.match(text, new RegExp(`^${name.replace('/', '\\/')} \\d`, 'm'), `${name} missing`)
     }
-    const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))
+    const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' }))
     assert.ok(pack.files.some((f: { path: string }) => f.path === 'dist/THIRD-PARTY-LICENSES.txt'), 'not in the npm package')
 })
