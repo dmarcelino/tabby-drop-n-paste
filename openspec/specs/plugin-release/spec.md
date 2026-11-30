@@ -10,7 +10,7 @@ The published npm package SHALL be public and named `tabby-drop-n-paste`, and SH
 
 #### Scenario: Plugin appears in Tabby's plugin list
 - **WHEN** a version of the package has been published and npm's search index includes it
-- **THEN** searching for `drop-n-paste` in Tabby's Settings → Plugins lists the plugin with that version
+- **THEN** searching for `tabby-drop-n-paste` in Tabby's Settings → Plugins lists the plugin with that version
 - **AND** installing it and restarting Tabby loads the plugin, which writes `loaded v<version>` to `~/.tabby-drop-n-paste.log`
 
 ### Requirement: Published package contents
