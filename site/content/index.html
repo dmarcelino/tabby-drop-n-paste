@@ -1,0 +1,89 @@
+<h1>Paste files and screenshots into SSH tabs in Tabby</h1>
+
+<p class="lede"><strong>tabby-drop-n-paste</strong> is a free plugin for the <a href="https://tabby.sh/">Tabby</a> terminal. Copy a screenshot, a file or a folder, paste it into an SSH tab, and it lands on the server with its path typed at the cursor. Ready for Claude Code, Codex or your shell. Drag and drop works too.</p>
+
+<div class="actions">
+  <a class="button" href="#install">Install it in Tabby</a>
+  <a href="/paste-images-claude-code-ssh/">Using Claude Code over SSH?</a>
+</div>
+
+<figure class="demo">
+  <img src="/demo.gif" width="1200" height="523"
+       alt="Copying a screenshot and a file in Finder and pasting them into an SSH tab in Tabby types their uploaded paths on the server; dragging a folder onto the tab uploads it with its contents">
+  <figcaption>Paste a screenshot and a file into an SSH tab with ⌘V, then drag a folder onto it.</figcaption>
+</figure>
+
+<h2 id="what-it-does">What it does</h2>
+
+<p>In an SSH tab, paste with <code>Ctrl+V</code>, <code>Cmd+V</code>, <code>Ctrl+Shift+V</code>, <code>Shift+Insert</code>, right-click or middle-click. What happens depends on what you copied:</p>
+
+<div class="table-scroll">
+<table>
+  <thead><tr><th scope="col">You copied</th><th scope="col">What happens</th></tr></thead>
+  <tbody>
+    <tr><td>A screenshot or an image</td><td>Uploaded as <code>clipboard.png</code>, and its path typed</td></tr>
+    <tr><td>Files or folders, in your file manager</td><td>Uploaded unchanged with their names, folders with everything inside, and their paths typed</td></tr>
+    <tr><td>Text</td><td>Tabby’s normal paste</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>Dragging files or folders onto an SSH tab does the same. While you drag, the tab tells you where a drop will go. Images dragged from a web browser are uploaded too.</p>
+
+<h2 id="install">Install</h2>
+
+<ol>
+  <li>In Tabby, open <strong>Settings → Plugins</strong>.</li>
+  <li>Search for <code>drop-n-paste</code>. Tabby lists the plugin under that name, without the <code>tabby-</code> prefix.</li>
+  <li>Click <strong>Install</strong>, then restart Tabby.</li>
+</ol>
+
+<p>The first terminal tab you open then shows <em>tabby-drop-n-paste &lt;version&gt; is active</em>. Tabby runs on Windows, macOS and Linux, and so does the plugin.</p>
+
+<p class="note">Upgrading from <code>tabby-paste-plus</code>, its earlier name? Remove that one first, or every paste is handled twice: see <a href="https://github.com/dmarcelino/tabby-drop-n-paste#install">Install</a> in the README. To run your own build, see <a href="https://github.com/dmarcelino/tabby-drop-n-paste#install-from-source">Install from source</a>.</p>
+
+<h2 id="how-it-works">How it works</h2>
+
+<ol>
+  <li>Everything you pasted or dropped is packed into one <code>tar</code> stream.</li>
+  <li>It is sent over the tab’s <strong>existing SSH connection</strong>. In Tabby’s SSH tabs that is a new channel on the same connection, so there is no second login.</li>
+  <li>On the server it is unpacked into a new folder for each paste, <code>~/.cache/tabby-drop-n-paste/&lt;date-time-pid&gt;/</code>, or another folder you choose, or straight into the terminal’s current folder.</li>
+  <li>The path of each item on the server is typed at the cursor, followed by a space. Apps that turn on bracketed paste, like Claude Code and Codex, get each path as its own paste, as if you had dropped the file onto a local terminal.</li>
+</ol>
+
+<h2 id="server">What the server needs</h2>
+
+<p>Nothing to install. The server only needs POSIX <code>sh</code> and <code>tar</code>, plus <code>mkdir</code>, <code>date</code>, <code>chmod</code>, <code>find</code>, <code>mv</code> and <code>id</code>. No X11 or Wayland, and no helper program. If <code>tar</code> is missing, the paste stops before anything is sent and Tabby pastes normally.</p>
+
+<h2 id="where">Where it works</h2>
+
+<ul>
+  <li><strong>Tabby’s built-in SSH tabs</strong>, the main case, and <a href="https://github.com/dmarcelino/tabby-tomux">tomux</a> tabs.</li>
+  <li><strong>Local tabs where you run <code>ssh</code></strong>, on a best-effort basis. The plugin starts a second, non-interactive <code>ssh</code> with the same options, so the host must be reachable without a password prompt (keys, an agent or <code>ControlMaster</code>), and <code>ssh</code> must run directly in the tab’s shell, not inside a local tmux or screen. tmux on the server is fine.</li>
+  <li>Local tabs that aren’t running <code>ssh</code>, and text pastes, are left alone.</li>
+</ul>
+
+<h2 id="limits">Names, limits and privacy</h2>
+
+<ul>
+  <li><strong>Names are kept</strong>, with spaces and dots. Two items with the same name become <code>notes.txt</code> and <code>notes_2.txt</code>. Shell characters and control characters in a pasted item’s own name become <code>_</code>, because that name is typed into the terminal.</li>
+  <li><strong>Up to 100 MB and 1,000 files per paste</strong>, counting files inside folders. Above that nothing is uploaded, a notification says why, and Tabby pastes normally.</li>
+  <li><strong>Private by default</strong>: folders in the upload folder are mode 700, and files have no group or other permissions, even while being written.</li>
+  <li><strong>Cleaned up</strong>: paste folders older than 7 days (or the age you set in Settings) are deleted on the next upload to that server. Only folders the plugin created are touched, and files copied into the terminal’s current folder are never deleted.</li>
+  <li><strong>Never loses your paste</strong>: if an upload fails, you get a notification and Tabby’s normal paste or drop.</li>
+</ul>
+
+<h2 id="faq">Questions</h2>
+
+<div class="faq">
+{{faq}}
+</div>
+
+<h2 id="docs">Settings and more</h2>
+
+<ul>
+  <li><a href="https://github.com/dmarcelino/tabby-drop-n-paste#settings">Settings</a>: upload folder, where pastes and drops go, turning drops off, and cleanup age.</li>
+  <li><a href="https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/docs/terminal-folder-setup.md">Terminal folder setup guide</a>: the line for bash, zsh or fish on the server, tmux, and troubleshooting.</li>
+  <li><a href="https://github.com/dmarcelino/tabby-drop-n-paste#troubleshooting-copied-files-not-detected">Troubleshooting</a>, when copied files aren’t detected.</li>
+  <li><a href="https://github.com/dmarcelino/tabby-drop-n-paste/issues">Report a bug or suggest an idea</a> on GitHub.</li>
+</ul>

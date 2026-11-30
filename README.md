@@ -2,6 +2,8 @@
 
 Paste or drag and drop **files, folders and screenshots** into remote TUIs (Claude Code, Codex, …) running over SSH in Tabby.
 
+Website: [tabby-drop-n-paste.dariomarcelino.com](https://tabby-drop-n-paste.dariomarcelino.com/)
+
 ![Copying a screenshot and a file in Finder and pasting them into an SSH tab in Tabby types their uploaded paths on the server; dragging a folder onto the tab uploads it with its contents](docs/demo.gif)
 
 In an SSH tab, paste with any of `Ctrl+V`, `Cmd+V`, `Ctrl+Shift+V`, `Shift+Insert`, right-click or middle-click. If the clipboard holds
@@ -144,6 +146,7 @@ TypeScript in `src/`, bundled by webpack into `dist/index.js` (Tabby, Angular an
 - `npm run typecheck` — type-check `src/` and `test/`
 - `npm run test:coverage` — tests plus coverage of the bundle
 - `npm run check:package` — after a build, check that the npm package would hold exactly `package.json`, `README.md`, `LICENSE`, `dist/index.js` and `dist/THIRD-PARTY-LICENSES.txt`
+- `npm run site` — build the website (`site/`) into `_site/`; it is deployed from `main` by `.github/workflows/pages.yml`
 
 CI runs typecheck, tests and the package check on Linux, macOS and Windows for every pull request and every push to `main`. Releases are published to npm by pushing a version tag; see [docs/RELEASING.md](docs/RELEASING.md).
 

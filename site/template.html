@@ -1,0 +1,53 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Layout follows dariomarcelino.com, as in tabby-bell-indicator. Filled in by site/build.mjs. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <link rel="canonical" href="{{canonical}}">
+  <meta name="author" content="Dário Marcelino">
+  <meta name="robots" content="{{robots}}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="tabby-drop-n-paste">
+  <meta property="og:locale" content="en_GB">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{description}}">
+  <meta property="og:url" content="{{canonical}}">
+  <meta property="og:image" content="{{origin}}/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="523">
+  <meta property="og:image:alt" content="An SSH tab in Tabby with the remote paths of a pasted screenshot and file typed at the prompt">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="https://dariomarcelino.com/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+{{jsonLd}}
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="wrap">
+    <header class="site-header">
+      <a class="avatar-link" href="https://dariomarcelino.com/" aria-label="Dário Marcelino — dariomarcelino.com">
+        <img class="avatar" src="https://dariomarcelino.com/avatar.jpg" width="96" height="96"
+             alt="Portrait of Dário Marcelino">
+      </a>
+      <nav class="site-nav" aria-label="Site">
+{{nav}}
+      </nav>
+    </header>
+    <main id="main">
+      <article class="prose">
+{{content}}
+      </article>
+    </main>
+    <footer class="site-footer">
+      <p>&copy; {{year}} <a href="https://dariomarcelino.com/">Dário Marcelino</a> &middot;
+         <a href="https://github.com/dmarcelino/tabby-drop-n-paste/blob/main/LICENSE">MIT License</a> &middot;
+         <a href="https://github.com/dmarcelino/tabby-drop-n-paste">Source</a> &middot;
+         <a href="https://www.npmjs.com/package/tabby-drop-n-paste">npm</a></p>
+    </footer>
+  </div>
+</body>
+</html>
