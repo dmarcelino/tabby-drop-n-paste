@@ -174,6 +174,10 @@ require('electron').clipboard && require(require('path').join(require('os').home
 
 (on Windows use `%APPDATA%\\tabby\\plugins\\node_modules\\tabby-drop-n-paste`, on macOS `~/Library/Application Support/tabby/plugins/node_modules/tabby-drop-n-paste`), and open an issue with the output and your OS. Expected: `text/uri-list` (Linux), `NSFilenamesPboardType`/`public.file-url` (macOS), `FileNameW` (Windows).
 
+## Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Please don't open a public issue.
+
 ## License
 
 MIT, see [LICENSE](LICENSE). The published package also bundles third-party code under its own licences (node-tar and its dependencies: BlueOak-1.0.0, ISC, MIT), listed with their full texts in `dist/THIRD-PARTY-LICENSES.txt`.
