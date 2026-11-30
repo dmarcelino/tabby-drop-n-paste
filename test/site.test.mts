@@ -1,6 +1,6 @@
 // The project website (site/, built by `npm run site`): one test per requirement of the
 // project-website spec that can be checked on the built files. Layout at phone width and in dark
-// mode is checked by hand (see the change's tasks.md).
+// mode is checked by hand (see openspec/changes/archive/2026-11-30-add-project-website/tasks.md).
 import { test, describe, before } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
