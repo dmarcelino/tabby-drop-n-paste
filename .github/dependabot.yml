@@ -11,3 +11,33 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      # Provided by Tabby at runtime (EXTERNAL_PATTERNS in webpack.config.js).
+      # Their versions must match the Tabby release we target, so they are
+      # upgraded by hand after checking upstream.
+      - dependency-name: "@angular/*"
+      - dependency-name: "@ng-bootstrap/*"
+      - dependency-name: "rxjs"
+      - dependency-name: "tabby-*"
+      - dependency-name: "electron"
+      - dependency-name: "@electron/*"
+      # Majors track the Node version we build and test with.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    groups:
+      # Build and typecheck only; nothing here ships in dist/index.js.
+      # tar is left out on purpose: it is bundled, so it gets its own PR.
+      build-tooling:
+        patterns:
+          - "webpack"
+          - "webpack-cli"
+          - "ts-loader"
+          - "typescript"
+          - "@types/node"
