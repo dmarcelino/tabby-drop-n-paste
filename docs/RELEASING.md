@@ -167,7 +167,7 @@ Then run the `npm trust github …` command again.
 - `npm view tabby-drop-n-paste version` prints the new version.
 - The version's page on npmjs.com (`https://www.npmjs.com/package/tabby-drop-n-paste/v/<version>`) shows provenance. It must point to `dmarcelino/tabby-drop-n-paste`, `.github/workflows/release.yml` and the tagged commit.
 - `gh release view v<version>` shows the GitHub Release with generated notes.
-- In Tabby, Settings → Plugins, search `drop-n-paste`. Check that the new version is listed, install or update it, and restart Tabby. `~/.tabby-drop-n-paste.log` must get a `loaded v<version>` line, and the first terminal tab shows "tabby-drop-n-paste <version> is active". The listing depends on npm's search index and can take a while.
+- In Tabby, Settings → Plugins, search `tabby-drop-n-paste`. Check that the new version is listed, install or update it, and restart Tabby. `~/.tabby-drop-n-paste.log` must get a `loaded v<version>` line, and the first terminal tab shows "tabby-drop-n-paste <version> is active". The listing depends on npm's search index and can take a while.
 
 Record the result in [`TESTING.md`](TESTING.md):
 - date;

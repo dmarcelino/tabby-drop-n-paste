@@ -13,7 +13,7 @@ Upstream: https://github.com/Eugeny/tabby. Its docs are thin, so for APIs read i
   - macOS: `~/Library/Application Support/tabby/plugins/node_modules/` (`ln -s "$PWD" …`)
   - Linux: `~/.config/tabby/plugins/node_modules/` (`ln -s "$PWD" …`)
   - Windows: `%APPDATA%\tabby\plugins\node_modules\` (`New-Item -ItemType Junction`)
-  - Remove any installed copy of the plugin, or of its old name `tabby-paste-plus`, first. Otherwise every paste is handled twice.
+  - Remove any installed copy of the plugin first. Otherwise every paste is handled twice.
 - Check that it loaded: `~/.tabby-drop-n-paste.log` gets a `loaded v<version>` line, and the first terminal tab shows a "tabby-drop-n-paste … is active" notification.
 - Check the package: `npm run check:package` (after a build). It fails unless `npm pack` would ship exactly `package.json`, `README.md`, `LICENSE`, `dist/index.js` and `dist/THIRD-PARTY-LICENSES.txt`.
 - Website: `npm run site` builds `site/` into `_site/` (open `_site/index.html` through a local web server, e.g. `python3 -m http.server -d _site`, since links start with `/`). `.github/workflows/pages.yml` deploys it to `tabby-drop-n-paste.dariomarcelino.com` on pushes to `main` that touch `site/` or `docs/demo.gif`. Pages and their FAQs are listed in `site/pages.mjs`, bodies are in `site/content/`. The demo GIF is copied from `docs/demo.gif` at build time; don't add a second copy. The build fails on a broken internal link or `#fragment`, or a duplicate `id`, and refuses an output folder that holds anything but an earlier build.
@@ -31,7 +31,7 @@ Upstream: https://github.com/Eugeny/tabby. Its docs are thin, so for APIs read i
 - When a paste or drop can't be handled, fall back to Tabby's normal paste or drop and show a notification. Never lose the user's input, and never break the terminal (e.g. because of logging).
 - Planned work goes through OpenSpec: `openspec/changes/`, using the `openspec-*` skills in `.agents/skills/`. Tick off tasks in the change's `tasks.md` as you finish them. The specs in `openspec/specs/` describe current behaviour.
 - User-visible behaviour, settings and notification texts are documented in `README.md` and `docs/terminal-folder-setup.md`, and summarised on the website (`site/content/`, `site/pages.mjs`). Update them in the same change as the code.
-- Public repo: no secrets, tokens, hostnames, internal URLs or personal paths in code, test fixtures, docs or commit messages.
+- Public repo: no secrets, tokens, hostnames, internal URLs or personal paths in code, test fixtures, private information, docs or commit messages.
 - Don't bump the version or publish to npm unless asked. The version is written only in `package.json`; webpack passes it to the bundle.
 - Never claim more than is true.
 

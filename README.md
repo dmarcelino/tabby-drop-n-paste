@@ -41,14 +41,12 @@ Dropping files or folders onto an SSH tab (a built-in SSH tab, or a local tab ru
 ## Install
 
 1. In Tabby, open Settings → Plugins.
-2. Search for `drop-n-paste`. Tabby lists the plugin under that name, without the `tabby-` prefix.
+2. Search for `tabby-drop-n-paste`. Tabby lists it as `drop-n-paste`, without the `tabby-` prefix.
 3. Click Install, then restart Tabby.
 
 The first terminal tab you open then shows *tabby-drop-n-paste &lt;version&gt; is active*. It works in Tabby's built-in **SSH tabs** and in **local tabs where you run `ssh`** (see below).
 
 Tabby finds plugins through npm's search. A new release can take a while to appear in the list, until npm's search index includes it.
-
-Upgrading from `tabby-paste-plus` (the earlier name): first delete `node_modules/tabby-paste-plus` from Tabby's plugin folder (Windows `%APPDATA%\tabby\plugins`, macOS `~/Library/Application Support/tabby/plugins`, Linux `~/.config/tabby/plugins`), or both plugins load and every paste is handled twice. You can also delete its old log files, `~/.tabby-paste-plus.log` and `~/.tabby-paste-plus.log.old`.
 
 ### Install from source
 

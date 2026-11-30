@@ -91,7 +91,7 @@ describe('project website', () => {
     test('facts on the landing page match the README', () => {
         const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
         const html = text(read(PAGES.home.file))
-        for (const fact of ['100 MB', '1,000 files', '~/.cache/tabby-drop-n-paste/', 'drop-n-paste', '7 days', 'mode 700']) {
+        for (const fact of ['100 MB', '1,000 files', '~/.cache/tabby-drop-n-paste/', '7 days', 'mode 700']) {
             assert.ok(readme.includes(fact), `README: ${fact}`)
             assert.ok(html.includes(fact), `site: ${fact}`)
         }
@@ -99,6 +99,12 @@ describe('project website', () => {
             assert.ok(readme.includes(`\`${tool}\``), `README: ${tool}`)
             assert.ok(read(PAGES.home.file).includes(`<code>${tool}</code>`), `site: ${tool}`)
         }
+        // Tabby's plugin search goes through npm, which finds the plugin by its full package name.
+        assert.ok(readme.replace(/`/g, '').includes('Search for tabby-drop-n-paste.'), 'README: install search term')
+        assert.ok(html.includes('Search for tabby-drop-n-paste.'), 'site: install search term')
+        // tabby-paste-plus was never released: no upgrade note for it.
+        assert.ok(!readme.includes('tabby-paste-plus'), 'README: no tabby-paste-plus')
+        assert.ok(!html.includes('tabby-paste-plus'), 'site: no tabby-paste-plus')
     })
 
     test('pages run no JavaScript: their only scripts are JSON-LD', () => {
