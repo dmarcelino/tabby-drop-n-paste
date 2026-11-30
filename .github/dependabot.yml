@@ -31,6 +31,10 @@ updates:
       # Majors track the Node version we build and test with.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # TypeScript 7 drops the JavaScript compiler API that ts-loader uses,
+      # so the webpack build fails. Remove once ts-loader supports it.
+      - dependency-name: "typescript"
+        versions: [">=7"]
     groups:
       # Build and typecheck only; nothing here ships in dist/index.js.
       # tar is left out on purpose: it is bundled, so it gets its own PR.
