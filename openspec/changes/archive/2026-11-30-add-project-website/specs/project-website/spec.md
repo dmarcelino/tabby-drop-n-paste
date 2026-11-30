@@ -1,3 +1,6 @@
+## Purpose
+Defines the plugin's public website: its pages, where their content comes from, how it looks, the checks its build runs, and when and where it is deployed.
+
 ## ADDED Requirements
 
 ### Requirement: Site has a landing page and a how-to page
