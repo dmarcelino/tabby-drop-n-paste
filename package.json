@@ -24,7 +24,8 @@
     "test": "npm run build && node --test \"test/*.test.mts\"",
     "test:coverage": "npm run build && node --test --experimental-test-coverage --test-coverage-include=dist/index.js \"test/*.test.mts\"",
     "check:package": "npm pack --dry-run --json | node scripts/check-package.mjs",
-    "prepublishOnly": "npm run typecheck && npm test"
+    "prepublishOnly": "npm run typecheck && npm test",
+    "site": "node site/build.mjs"
   },
   "files": [
     "dist/index.js",

@@ -1,0 +1,45 @@
+<h1>How to paste screenshots into Claude Code over SSH</h1>
+
+<p class="lede">When Claude Code runs on a server you reach over SSH, a screenshot on your computer’s clipboard doesn’t reach it. The image has to be copied to the server first, and Claude Code given its path. In <a href="https://tabby.sh/">Tabby</a>, the <a href="/">tabby-drop-n-paste</a> plugin does both when you press <code>Ctrl+V</code> or <code>Cmd+V</code>. The same goes for Codex and for any file or folder.</p>
+
+<div class="actions">
+  <a class="button" href="/#install">Install the plugin</a>
+  <a href="/">What it does</a>
+</div>
+
+<h2 id="why">Why pasting an image doesn’t work over SSH</h2>
+
+<p>On your own computer, Claude Code reads a pasted image from the clipboard. Over SSH, Claude Code runs on the server, so it looks there, not on the computer you’re typing on. Your terminal sends the server what you type and paste as text, and a copied screenshot is an image, so in most setups nothing arrives.</p>
+
+<h2 id="workarounds">The usual workarounds</h2>
+
+<ul>
+  <li><strong>Copy the file yourself.</strong> Save the screenshot, copy it with <code>scp</code> or SFTP, then type its path on the server into Claude Code. It works anywhere, but it takes several steps for every image.</li>
+  <li><strong>A clipboard bridge.</strong> Some tools run a helper on your computer and another on the server, often with a tunnel, so the app on the server can fetch your clipboard. They need setting up on every server.</li>
+  <li><strong>Tabby’s file transfers.</strong> Tabby can send files with Zmodem, which needs <code>rz</code> on the server, and plugins such as <a href="https://www.npmjs.com/package/tabby-trzsz">tabby-trzsz</a> add uploads with their own helper on the server. You still type the path into Claude Code yourself.</li>
+</ul>
+
+<h2 id="with-tabby">Paste it with tabby-drop-n-paste</h2>
+
+<ol>
+  <li><a href="/#install">Install the plugin</a> from Tabby’s Settings → Plugins and restart Tabby.</li>
+  <li>Open an SSH tab to the server and start <code>claude</code> (or <code>codex</code>).</li>
+  <li>Take a screenshot to the clipboard, or copy files or a folder in your file manager.</li>
+  <li>Paste into the tab. The plugin uploads them over the tab’s SSH connection and sends each path to Claude Code as its own paste, as if you had dropped the file onto a local terminal. Claude Code shows the image as <code>[Image #1]</code>.</li>
+</ol>
+
+<p>Dragging a file onto the tab works the same way. The server needs nothing installed beyond <code>sh</code> and <code>tar</code> and a few standard tools: see <a href="/#server">what the server needs</a>.</p>
+
+<figure class="demo">
+  <img src="/demo.gif" width="1200" height="523" loading="lazy"
+       alt="Copying a screenshot and a file in Finder and pasting them into an SSH tab in Tabby types their uploaded paths on the server; dragging a folder onto the tab uploads it with its contents">
+  <figcaption>The same paste at a shell prompt: the screenshot and the file arrive on the server, and their paths are typed.</figcaption>
+</figure>
+
+<h2 id="faq">Questions</h2>
+
+<div class="faq">
+{{faq}}
+</div>
+
+<p><a class="button" href="/#install">Install tabby-drop-n-paste</a></p>
