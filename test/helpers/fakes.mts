@@ -386,8 +386,19 @@ export function dragData (files: unknown[] = [], types?: string[]): FakeDragData
     return { types: types || (files.length ? ['Files'] : ['text/plain']), files, dropEffect: 'none' }
 }
 
+const tempDirs = new Set<string>()
+// node --test runs each test file in its own process: remove that file's temp dirs when it ends, pass or fail.
+process.on('exit', () => {
+    for (const dir of tempDirs) {
+        try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* ignore */ }
+    }
+})
+
+/** A new empty directory under the OS temp dir, removed when the test process exits. */
 export function tempDir (prefix = 'clip-test-'): string {
-    return fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix))
+    tempDirs.add(dir)
+    return dir
 }
 
 /** Resolve once `cond()` is true, checking on every turn of the event loop. */
