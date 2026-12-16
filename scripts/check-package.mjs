@@ -18,14 +18,15 @@ const input = Buffer.concat(chunks).toString('utf8')
 
 function parse (text) {
     try { return JSON.parse(text) } catch { /* maybe other output came first */ }
-    // npm prints the JSON array last; anything a lifecycle script printed comes before it.
-    const start = text.search(/^\[/m)
+    // npm prints the JSON last; anything a lifecycle script printed comes before it.
+    const start = text.search(/^[[{]/m)
     if (start < 0) { return undefined }
     try { return JSON.parse(text.slice(start)) } catch { return undefined }
 }
 
-const packs = parse(input)
-const files = Array.isArray(packs) && packs.length === 1 && Array.isArray(packs[0]?.files)
+// npm 11 prints an array of packages, npm 12 an object keyed by package name.
+const packs = Object.values(parse(input) ?? {})
+const files = packs.length === 1 && Array.isArray(packs[0]?.files)
     ? packs[0].files.map(f => String(f.path).replace(/\\/g, '/'))
     : undefined
 if (!files) {
