@@ -57,10 +57,10 @@ export function typeableName (name: string): string {
     return name.replace(/[\u0000-\u001f\u007f-\u009f$`;|&<>()'"\\!]/g, '_')
 }
 
-interface Entry { absolute: string, archivePath: string }
+interface Entry { absolute: string, archivePath: string, mtime: Date }
 
 export interface PastePlan {
-    /** Every archive entry in order: local absolute path -> path inside the paste folder. */
+    /** Every archive entry in order: local absolute path -> path inside the paste folder, and its date. */
     entries: Entry[]
     files: number
     bytes: number
@@ -90,11 +90,11 @@ export async function planPaste (sources: { path: string, name: string }[], rese
             plan.files++
             plan.bytes += st.size
             checkLimits(plan.files, plan.bytes)
-            plan.entries.push({ absolute, archivePath })
+            plan.entries.push({ absolute, archivePath, mtime: st.mtime })
         } else if (st.isSymbolicLink()) {
-            plan.entries.push({ absolute, archivePath })
+            plan.entries.push({ absolute, archivePath, mtime: st.mtime })
         } else if (st.isDirectory()) {
-            plan.entries.push({ absolute, archivePath })
+            plan.entries.push({ absolute, archivePath, mtime: st.mtime })
             for (const child of (await fs.promises.readdir(absolute)).sort()) {
                 await visit(path.join(absolute, child), `${archivePath}/${child}`)
             }
@@ -110,50 +110,47 @@ export async function planPaste (sources: { path: string, name: string }[], rese
 // node-tar writes a later hard link to an already packed file as a `Link` entry pointing at the
 // earlier one's original path, but only when that path is under `cwd`. Entries are renamed here, so
 // such a link would point at the wrong name: with a `cwd` no real path starts with, every file is
-// packed in full. Entries are always added by absolute path, so `cwd` is never used otherwise.
-const NO_HARDLINKS_CWD = '\0'
+// packed in full. Entries are always added by absolute path, so `cwd` is never used otherwise
+// (node-tar only requires it to be absolute).
+const NO_HARDLINKS_CWD = '/\0'
 
 /** Packs exactly the planned entries, each stored under its archive path. */
 export function packArchive (plan: PastePlan): Readable {
-    const pending = new Map<string, string[]>()
+    const pending = new Map<string, Entry[]>()
     for (const e of plan.entries) {
-        const names = pending.get(e.absolute) || []
-        names.push(e.archivePath)
-        pending.set(e.absolute, names)
+        const same = pending.get(e.absolute) || []
+        same.push(e)
+        pending.set(e.absolute, same)
     }
     const pack = new Pack({
+        fs: fs.promises,
+        platform: process.platform === 'win32' ? 'win32' : 'posix', // Pack assumes POSIX paths unless told
         portable: true,
         noDirRecurse: true,
         jobs: 1, // one file open at a time
         maxReadSize: 256 * 1024, // read in 256 KB pieces: memory stays small whatever the paste size
 
         cwd: NO_HARDLINKS_CWD,
-        onwarn: () => {}, // "stripping / from absolute path": every entry is renamed below
+        onwarn: (code, message, data) => {
+            if (code === 'TAR_ENTRY_INFO') { return } // "stripping / from absolute path": every entry is renamed below
+            // node-tar only warns about a file that was deleted or replaced after planning, and leaves
+            // it out. Throwing fails the stream instead, so an incomplete paste is never reported as done.
+            throw data instanceof Error ? data : new Error(data.path ? `${message}: ${data.path}` : message)
+        },
         onWriteEntry: entry => {
             // Called just before the header is written; directories already end in '/'.
             const dir = entry.path.endsWith('/')
-            entry.noMtime = false // `portable` drops folder dates, which would show up as 1970 on the host
-            const name = pending.get(entry.absolute)?.shift() ?? path.posix.basename(entry.path)
+            const planned = pending.get(entry.absolute ?? '')?.shift()
+            const name = planned?.archivePath ?? path.posix.basename(entry.path)
+            if (dir) { entry.mtime = planned?.mtime } // `portable` drops folder dates, which would show up as 1970 on the host
             entry.path = dir ? `${name}/` : name
         },
     })
     for (const e of plan.entries) { pack.add(e.absolute) }
     pack.end()
-    const out = Readable.from(pack, { objectMode: false })
-    let ended = false
-    pack.on('end', () => { ended = true })
-    // A file that changed or became unreadable after planning fails the stream (no uncaught error).
-    pack.on('error', (e: unknown) => out.destroy(e as Error))
-    // Stopped early (host exited, timeout, error): let the pack run to its end with nobody reading,
-    // so the file it was reading gets closed instead of staying open. A read that was pending when
-    // the stream stopped leaves a 'data' listener that would pause the pack again: drop it first.
-    out.on('close', () => {
-        if (ended) { return }
-        pack.on('error', () => {})
-        pack.removeAllListeners('data')
-        pack.resume() // no listeners: minipass discards the data
-    })
-    return out
+    // Fails when the pack does (a file changed or became unreadable after planning). When the stream is
+    // stopped early (host exited, timeout, error), it ends the pack, which closes the file it was reading.
+    return Readable.from(pack, { objectMode: false })
 }
 
 // Extensions for dropped content that comes without a name, by media type.

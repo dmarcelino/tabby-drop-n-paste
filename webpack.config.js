@@ -83,8 +83,9 @@ module.exports = {
     resolve: {
         extensions: ['.ts', '.js'],
         alias: {
-            // node-tar's package entry is a minified build with its dependencies inlined; the plain
-            // ESM build keeps the bundle readable and lets each bundled package's licence be found.
+            // node-tar's package entry is a minified build; the plain ESM build keeps the bundle
+            // readable. This is its core, without the sync commands and file system defaults that
+            // `tar` adds: src/archive.ts passes what Pack needs.
             tar$: path.join(packageDir('tar'), 'dist/esm/index.js'),
         },
     },

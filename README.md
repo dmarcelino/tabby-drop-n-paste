@@ -180,4 +180,4 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md). Please don't open a p
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The published package also bundles third-party code under its own licences (node-tar and its dependencies: BlueOak-1.0.0, ISC, MIT), listed with their full texts in `dist/THIRD-PARTY-LICENSES.txt`.
+MIT, see [LICENSE](LICENSE). The published package also bundles third-party code under its own licences (node-tar: BlueOak-1.0.0), listed with the full text in `dist/THIRD-PARTY-LICENSES.txt`.

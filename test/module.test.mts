@@ -108,7 +108,7 @@ test('the bundle requires host modules instead of inlining them', () => {
 
 test('bundles node-tar instead of requiring it at runtime', () => {
     const bundle = fs.readFileSync(path.join(root, 'dist', 'index.js'), 'utf8')
-    assert.doesNotMatch(bundle, /require\("(tar|minipass|minizlib|chownr|yallist|@isaacs\/fs-minipass)"\)/)
+    assert.doesNotMatch(bundle, /require\("tar(\/[^"]*)?"\)/)
     assert.ok(bundle.length < 1024 * 1024, `dist/index.js is ${bundle.length} bytes`)
 })
 
@@ -116,9 +116,8 @@ test('ships the licence texts of the bundled third-party packages', () => {
     const text = fs.readFileSync(path.join(root, 'dist', 'THIRD-PARTY-LICENSES.txt'), 'utf8')
     assert.match(text, /^tar \d+\.\d+\.\d+ \(BlueOak-1\.0\.0\)$/m)
     assert.match(text, /Blue Oak Model License/)
-    for (const name of ['minipass', 'minizlib', 'chownr', 'yallist', '@isaacs/fs-minipass']) {
-        assert.match(text, new RegExp(`^${name.replace('/', '\\/')} \\d`, 'm'), `${name} missing`)
-    }
+    // Every bundled package, so a new one is noticed: the License section of README.md lists them too.
+    assert.deepEqual([...text.matchAll(/^={72}\n(\S+) \d/gm)].map(m => m[1]), ['tar'])
     const [pack] = JSON.parse(execFileSync('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' }))
     assert.ok(pack.files.some((f: { path: string }) => f.path === 'dist/THIRD-PARTY-LICENSES.txt'), 'not in the npm package')
 })

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { create } from 'tar'
+import { createSync } from 'tar'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import { addNoOpSleep, skipHostSleep, tempDir, waitFor } from './helpers/fakes.mts'
 
@@ -23,7 +23,7 @@ const REAL_PATH = skip ? process.env.PATH : skipHostSleep()
 /** Builds a tar archive of `names` (relative to `cwd`) the way the plugin does: portable, no owners. */
 function archiveOf (cwd: string, names: string[]): Buffer {
     const out = path.join(tempDir(), 'a.tar')
-    create({ cwd, file: out, sync: true, portable: true }, names)
+    createSync({ cwd, file: out, portable: true }, names)
     return fs.readFileSync(out)
 }
 
