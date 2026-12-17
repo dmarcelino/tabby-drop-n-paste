@@ -1,8 +1,10 @@
 /* SPDX-License-Identifier: MIT */
 /* Adapted from dariomarcelino.com (https://github.com/dmarcelino/dariomarcelino.com,
-   static/style.css) by Dário Marcelino, via tabby-bell-indicator. Blog-only rules
-   removed; long inline code may wrap and the nav may wrap so pages fit narrow
-   screens; a few rules added for the landing page (see the end). No JavaScript. */
+   static/style.css) by Dário Marcelino, via tabby-bell-indicator. The header
+   menu comes from tabby-tomux, used here under MIT by the same author, via
+   tabby-browser-picker. Blog-only rules removed; long inline code may wrap and the
+   nav may wrap so pages fit narrow screens; a few rules added for the landing page
+   (see the end). No JavaScript. */
 
 :root {
   --bg: #ffffff;
@@ -97,7 +99,8 @@ body {
   gap: 0.25rem 2rem;
 }
 
-.site-nav a {
+.site-nav a,
+.nav-menu summary {
   color: var(--fg);
   text-decoration: none;
   font-size: 1.0625rem;
@@ -106,9 +109,55 @@ body {
 }
 
 .site-nav a:hover,
-.site-nav a:focus-visible { border-bottom-color: var(--fg); }
+.site-nav a:focus-visible,
+.nav-menu summary:hover { border-bottom-color: var(--fg); }
 
 .site-nav a[aria-current="page"] { border-bottom-color: var(--fg); }
+
+/* The Tabby Plugins menu: a <details> element, so it needs no JavaScript. */
+.nav-menu { position: relative; }
+.nav-menu summary {
+  cursor: pointer;
+  list-style: none;
+}
+.nav-menu summary::-webkit-details-marker { display: none; }
+.nav-menu summary::after {
+  content: "";
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin-left: 0.45em;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-0.2em) rotate(45deg);
+}
+.nav-menu[open] summary::after { transform: translateY(0.05em) rotate(-135deg); }
+.nav-menu ul {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 0.6rem);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.4rem 0;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.nav-menu li { margin: 0; }
+.nav-menu ul a {
+  display: block;
+  padding: 0.3rem 1rem;
+  border-bottom: 0;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.nav-menu ul a:hover,
+.nav-menu ul a:focus-visible { background: var(--hairline); }
 
 /* ---------- Content ---------- */
 
@@ -183,6 +232,18 @@ th, td { text-align: left; padding: 0.5rem 0.75rem; border-bottom: 1px solid var
   body { font-size: 1rem; }
   h1 { font-size: 1.6rem; }
   .site-nav { gap: 0.25rem 1.5rem; }
+  /* On a phone the nav wraps, and a menu centred under its label can run off either edge:
+     drop the open menu below the whole nav, as wide as the nav. */
+  .site-nav { position: relative; }
+  .nav-menu { position: static; }
+  .nav-menu ul {
+    top: calc(100% + 0.4rem);
+    left: 0;
+    right: 0;
+    transform: none;
+    width: auto;
+    max-width: none;
+  }
 }
 
 /* ---------- Landing page ---------- */

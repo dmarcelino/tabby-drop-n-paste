@@ -6,10 +6,18 @@ export const ORIGIN = 'https://tabby-drop-n-paste.dariomarcelino.com'
 export const REPO = 'https://github.com/dmarcelino/tabby-drop-n-paste'
 export const NPM = 'https://www.npmjs.com/package/tabby-drop-n-paste'
 
-/** Links in the header, in order. `page` marks the entry for a page of this site. */
+/** Links in the header, in order. `page` marks the entry for a page of this site; `children` makes a menu. */
 export const NAV = [
     { label: 'Home', href: '/', page: 'home' },
     { label: 'Claude Code over SSH', href: '/paste-images-claude-code-ssh/', page: 'claude-code' },
+    {
+        label: 'Tabby Plugins',
+        children: [
+            { label: 'tabby-tomux', href: 'https://tabby-tomux.dariomarcelino.com/' },
+            { label: 'tabby-bell-indicator', href: 'https://tabby-bell-indicator.dariomarcelino.com/' },
+            { label: 'tabby-browser-picker', href: 'https://tabby-browser-picker.dariomarcelino.com/' },
+        ],
+    },
     { label: 'Source', href: REPO },
     { label: 'npm', href: NPM },
 ]

@@ -69,6 +69,19 @@ describe('project website', () => {
         }
     })
 
+    test('the header of every page has a Tabby Plugins menu that links to the other plugins’ sites', () => {
+        for (const { file } of Object.values(PAGES)) {
+            const nav = /<nav class="site-nav"[^>]*>([\s\S]*?)<\/nav>/.exec(read(file))![1]!
+            const menus = all(nav, /<details class="nav-menu">\s*<summary>([^<]*)<\/summary>([\s\S]*?)<\/details>/g)
+            assert.deepEqual(menus.map(([, label]) => label), ['Tabby Plugins'], file)
+            assert.deepEqual(all(menus[0]![2]!, /<li><a href="([^"]+)">([^<]+)<\/a><\/li>/g).map(([, href, label]) => [label, href]), [
+                ['tabby-tomux', 'https://tabby-tomux.dariomarcelino.com/'],
+                ['tabby-bell-indicator', 'https://tabby-bell-indicator.dariomarcelino.com/'],
+                ['tabby-browser-picker', 'https://tabby-browser-picker.dariomarcelino.com/'],
+            ], file)
+        }
+    })
+
     test('the landing page shows the demo GIF, copied from docs/demo.gif, and links to the install steps', () => {
         const html = read(PAGES.home.file)
         assert.match(html, /<img src="\/demo\.gif" width="1200" height="523"\s+alt="[^"]{40,}">/)
