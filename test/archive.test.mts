@@ -3,7 +3,7 @@ import { test, describe, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
-import { Parser, type ReadEntry } from 'tar'
+import { entries as readEntries } from 'tar'
 import { loadPlugin } from './helpers/load-plugin.mts'
 import { tempDir } from './helpers/fakes.mts'
 import type { Archive, ClipItem } from '../src/types.ts'
@@ -15,16 +15,9 @@ interface Listed { path: string, type: string, size: number, linkpath?: string, 
 /** Every entry of the archive, in order, as the host's tar would see it. */
 export async function listArchive (archive: Archive): Promise<Listed[]> {
     const entries: Listed[] = []
-    const parser = new Parser({
-        onReadEntry: (e: ReadEntry) => {
-            entries.push({ path: e.path, type: e.type, size: e.size, linkpath: e.linkpath || undefined, mode: e.mode ?? 0, mtime: e.mtime, uid: e.uid, uname: e.uname })
-            e.resume()
-        },
-    })
-    const ended = new Promise(resolve => parser.on('end', resolve))
-    for await (const chunk of archive.open()) { parser.write(chunk) }
-    parser.end()
-    await ended
+    for await (const e of readEntries(archive.open(), { strict: true })) {
+        entries.push({ path: e.path, type: e.type, size: e.size, linkpath: e.linkpath || undefined, mode: e.mode ?? 0, mtime: e.mtime, uid: e.uid, uname: e.uname })
+    }
     return entries
 }
 
@@ -72,13 +65,7 @@ test('copies the payload of a file exactly', async () => {
     const d = files({})
     fs.writeFileSync(path.join(d, 'bin.dat'), bytes)
     const p = await preparePaste([item(path.join(d, 'bin.dat'))])
-    const chunks: Buffer[] = []
-    const parser = new Parser({ onReadEntry: e => { e.on('data', (c: Buffer) => chunks.push(c)) } })
-    const ended = new Promise(resolve => parser.on('end', resolve))
-    for await (const c of p.archive.open()) { parser.write(c) }
-    parser.end()
-    await ended
-    assert.deepEqual(Buffer.concat(chunks), bytes)
+    assert.deepEqual(await contentsOf(p.archive), [['bin.dat', bytes]])
 })
 
 test('open() starts a fresh archive each time', async () => {
@@ -284,6 +271,22 @@ describe('local files changing or failing', { skip: process.platform === 'win32'
         } finally { fs.chmodSync(path.join(d, 'dir', 'b.txt'), 0o600) }
     })
 
+    test('a file deleted after planning fails the stream instead of being left out', async () => {
+        const d = files({ 'dir/a.txt': 'a', 'dir/b.txt': 'b' })
+        const p = await preparePaste([item(path.join(d, 'dir'))])
+        fs.rmSync(path.join(d, 'dir', 'b.txt'))
+        await assert.rejects(listArchive(p.archive), { code: 'ENOENT' })
+    })
+
+    test('a file replaced by something that cannot be packed after planning fails the stream, naming it', async () => {
+        const d = files({ 'dir/a.txt': 'a', 'dir/b.txt': 'b' })
+        const p = await preparePaste([item(path.join(d, 'dir'))])
+        fs.rmSync(path.join(d, 'dir', 'b.txt'))
+        const { execFileSync } = await import('node:child_process')
+        execFileSync('mkfifo', [path.join(d, 'dir', 'b.txt')])
+        await assert.rejects(listArchive(p.archive), /unsupported file type: .*b\.txt/)
+    })
+
     test('a stream stopped early closes every local file', { skip: !fs.existsSync('/dev/fd') && 'needs /dev/fd' }, async () => {
         const d = files({})
         for (const n of ['a', 'b', 'c']) { fs.writeFileSync(path.join(d, `${n}.bin`), Buffer.alloc(2 * 1024 * 1024, 1)) }
@@ -302,17 +305,9 @@ describe('local files changing or failing', { skip: process.platform === 'win32'
 /** Every file entry of the archive with its exact bytes, in order. */
 async function contentsOf (archive: Archive): Promise<[string, Buffer][]> {
     const out: [string, Buffer][] = []
-    const parser = new Parser({
-        onReadEntry: (e: ReadEntry) => {
-            const chunks: Buffer[] = []
-            e.on('data', (c: Buffer) => chunks.push(c))
-            e.on('end', () => { if (e.type === 'File') { out.push([e.path, Buffer.concat(chunks)]) } })
-        },
-    })
-    const ended = new Promise(resolve => parser.on('end', resolve))
-    for await (const c of archive.open()) { parser.write(c) }
-    parser.end()
-    await ended
+    for await (const e of readEntries(archive.open(), { strict: true })) {
+        if (e.type === 'File') { out.push([e.path, Buffer.from(await e.bytes())]) }
+    }
     return out
 }
 
