@@ -42,10 +42,25 @@ function renderFaq (faq) {
     return faq.map(({ q, a }) => `<h3 id="${slug(q)}">${escapeHtml(q)}</h3>\n${a}`).join('\n\n')
 }
 
+/**
+ * The header nav. A NAV item with `children` is a menu: a `<details>` element, so it opens
+ * with a click, a tap or the keyboard and needs no JavaScript.
+ */
 function renderNav (page) {
-    return NAV.map((item) => {
+    const link = (item) => {
         const current = item.page === page.id ? ' aria-current="page"' : ''
-        return `          <a href="${item.href}"${current}>${escapeHtml(item.label)}</a>`
+        return `<a href="${item.href}"${current}>${escapeHtml(item.label)}</a>`
+    }
+    return NAV.map((item) => {
+        if (!item.children) { return `          ${link(item)}` }
+        return [
+            '          <details class="nav-menu">',
+            `            <summary>${escapeHtml(item.label)}</summary>`,
+            '            <ul>',
+            ...item.children.map((child) => `              <li>${link(child)}</li>`),
+            '            </ul>',
+            '          </details>',
+        ].join('\n')
     }).join('\n')
 }
 
